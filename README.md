@@ -1,2 +1,54 @@
-# ananke
-Controller for AI Models
+# Ananke
+
+Ananke is a local Windows controller for Gufo and [llama.cpp](https://github.com/ggml-org/llama.cpp) model services. Open the **Ananke** desktop shortcut or run `C:\dev\ai\ananke\Ananke.exe`. The controller serves [the local UI](http://127.0.0.1:8090/) on IPv4 loopback only. Settings → Shut down Ananke stops the controller. Closing a browser tab leaves the controller and independent model services running.
+
+## Empty first launch
+
+**The only configuration folder is `C:\dev\ai\ananke`.** Startup and Refresh read top-level WinSW XML files and check for matching executables. With only the controller executable present, there are no configured models, services or endpoints. Engine installations, GGUF files, old JSON drafts, nested backups, loose executables and Windows registrations never populate the inventory.
+
+- **Running** shows every configuration, including stopped and uninstalled pairs. Ananke checks listener ownership, readiness and served ID for managed services. **Manage** opens configuration and service controls.
+- **Library** contains the configurations in this folder. External or modified XML is read-only. Review it before cloning settings into a new definition.
+- **Settings** shows both built-in engine paths. You can explicitly save the optional file picker location and context defaults to `settings.json`. The picker location only controls where the file dialog opens.
+
+## Engine paths
+
+Choosing an engine selects **Default** and fills in both of its paths. These built-in values create no files, profiles or services.
+
+| Engine | Executable | Working directory |
+| --- | --- | --- |
+| Gufo | `C:\dev\ai\gufo\gufo.exe` | `C:\dev\ai\gufo` |
+| llama.cpp | `C:\dev\ai\llama.cpp\build\bin\Release\llama-server.exe` | `C:\dev\ai\llama.cpp\build\bin\Release` |
+
+Choose **Manual** under **Engine paths** to browse for a different build or enter a separate working directory. Switching back to **Default** restores the pair above. Changing engines also resets both paths. The XML preview shows the values used for launch.
+
+## Create a service
+
+**Browse** beside **Find Model** opens a local file picker in the form. It starts at `C:\dev\ai\models`, the starting folder saved in Settings, or the current file’s folder if one is already selected. Open folders, use **Up**, or enter a folder path and press **Go**. Filtering applies to the current folder. Choose any part of a split model to check its full set. The picker reads one folder at a time and never adds files to the library. **Cancel** returns to the form without changing the selection.
+
+1. Choose **Add new model**, give it a unique filename, choose an engine and select a GGUF file. Ananke checks the named parts of a split model. Weights and companion files stay in place.
+2. Review the served ID, port and launch options. Port 8080 is reserved for Gufo and 8081 for Qwen3.5 4B on llama.cpp. Other llama.cpp models need a free port. The model API defaults to loopback. Selecting all interfaces changes the exposure of that model API.
+3. **Run checks** examines files, naming, options, port use and memory. Static checks cannot establish whether a model fits in memory or works with a particular engine build.
+4. **Preview XML** optionally shows the proposed definition. **Save model** copies [WinSW](https://github.com/winsw/winsw/releases/tag/v2.12.0) from `C:\bin\WinSW-x64.exe` to `<model name>.exe` and writes `<model name>.xml` beside it. The XML includes editable settings in a comment. No model JSON file is needed.
+5. **Install** registers the named wrapper with Automatic startup and leaves it stopped. **Start** loads the model now. Windows starts installed automatic services at boot even when Ananke is closed. Avoid installing multiple automatic services on the same port. Windows may prompt for elevation for each command. The [LocalService account](https://github.com/winsw/winsw/blob/v2.12.0/doc/xmlConfigFile.md#localservice-account) needs read access to the engine and weights and write access to logs and cache. Ananke does not change firewall rules or file permissions.
+
+Only use trusted executables and a trusted local Windows account. Inspect the entire configuration before approving elevation. Imported XML is parsed for recognized fields only. Unsupported flags and service hooks are discarded.
+
+## Manage an installed service
+
+**Edit configuration → Save changes** backs up the EXE and XML under `backups`, updates the XML and flags installed services for **Re-Install**. The last installed XML hash is stored under the pair's backup folder. Stop a running service before editing its port.
+
+**Re-Install** stops a running service, uninstalls it and installs it again. Select **Start service after re-installation** to start it immediately. Each step waits for verification. **Uninstall** removes the Windows registration and keeps the EXE, XML and weights. Service commands run through the named WinSW executable. Switching waits for port release and attempts to restart the previous service if the replacement fails.
+
+Ananke reads the largest hardware adapter's dedicated capacity through DXGI and matches it to the Windows GPU counters by adapter ID. Free VRAM is capacity minus current dedicated usage. Shared GPU usage and Windows RAM are separate. Preview and load checks compare the weight files with free VRAM when available. These checks cannot predict runtime allocations or cache size.
+
+## Build and check
+
+Use the Windows x64 [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). From the repository root, run the following in PowerShell.
+
+```powershell
+dotnet restore tests --source https://api.nuget.org/v3/index.json
+dotnet run --project tests --no-restore
+dotnet publish src -c Release --no-restore -o "$env:LOCALAPPDATA\AnankeBuild\publish"
+```
+
+Deploy the published executable to `C:\dev\ai\ananke\Ananke.exe`. Use `--no-browser` to suppress browser launch. The integration checks use a temporary folder and the original WinSW binary for a read-only status check. They do not register or start model services. Service elevation, actual model loads and switch recovery require a separate live test.
