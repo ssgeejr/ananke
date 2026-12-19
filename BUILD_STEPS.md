@@ -1,0 +1,120 @@
+# Build and deploy Ananke on Windows
+
+This guide is for developers and coding agents maintaining Ananke on the GMKtec EVO-X2 server. The server has 128 GiB of unified memory, configured as 32 GiB for Windows and 96 GiB for AI workloads. See the measured hardware configuration in [README.md](README.md).
+
+## Paths
+
+| Purpose | Path |
+| --- | --- |
+| Source repository | `C:\dev\814north\ananke` |
+| Controller project | `src\Ananke.csproj` |
+| Tests | `tests\Ananke.Tests.csproj` |
+| Local .NET SDK | `%LOCALAPPDATA%\AnankeBuild\dotnet\dotnet.exe` |
+| Build staging and controller backups | `%LOCALAPPDATA%\AnankeBuild` |
+| Deployed controller | `C:\dev\ai\ananke\Ananke.exe` |
+| Model service configurations and wrappers | `C:\dev\ai\ananke` |
+| Original WinSW executable | `C:\bin\WinSW-x64.exe` |
+
+Ananke is a self-contained Windows x64 .NET 10 application. Its HTML, CSS and JavaScript are embedded in the executable. Publishing bundles the .NET runtime and includes the Windows application icon.
+
+## 1. Resolve the SDK and restore dependencies
+
+Run from the repository root using PowerShell. The server has a private SDK installation. Prefer it when available; otherwise use a system-installed Windows x64 [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). A runtime-only installation cannot build the project.
+
+```powershell
+Set-Location 'C:\dev\814north\ananke'
+$ErrorActionPreference = 'Stop'
+$dotnet = Join-Path $env:LOCALAPPDATA 'AnankeBuild\dotnet\dotnet.exe'
+if (-not (Test-Path -LiteralPath $dotnet)) {
+    $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
+}
+& $dotnet --list-sdks
+if ($LASTEXITCODE -ne 0) { throw 'SDK verification failed.' }
+& $dotnet restore tests --source https://api.nuget.org/v3/index.json
+if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
+```
+
+Check that the SDK list includes a 10.x SDK. Restore the tests project to restore its controller project reference as well.
+
+## 2. Run checks
+
+```powershell
+node --check src/Web/app.js
+if ($LASTEXITCODE -ne 0) { throw 'JavaScript syntax check failed.' }
+& $dotnet run --project tests --no-restore
+if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
+git diff --check
+if ($LASTEXITCODE -ne 0) { throw 'Git whitespace check failed.' }
+```
+
+The integration checks create isolated temporary configuration files and query the status of a copied WinSW wrapper. They use the original WinSW binary as the copy source. User acceptance tests and regular model operation go through Ananke. Developer diagnostics may use direct commands or API requests.
+
+## 3. Publish a release build
+
+Create a unique staging directory for each build. Keep published binaries, model weights and live service files outside the Git repository.
+
+```powershell
+$stage = Join-Path $env:LOCALAPPDATA (
+    'AnankeBuild\release-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss-fff')
+)
+$publish = Join-Path $stage 'publish'
+& $dotnet publish src -c Release --no-restore -o $publish
+if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
+$publishedExe = Join-Path $publish 'Ananke.exe'
+Get-Item -LiteralPath $publishedExe
+$expectedHash = (Get-FileHash -LiteralPath $publishedExe).Hash
+```
+
+The controller output is `Ananke.exe`. Copy only that executable to the deployment directory.
+
+## 4. Deploy the controller
+
+Before deployment, check the Ananke dashboard for pending service actions and unsaved user edits. Finish or preserve them first. Open **Settings → Shut down Ananke** and wait for the controller to exit. Independently installed model services continue running.
+
+Use the same PowerShell session from the previous steps.
+
+```powershell
+$deploy = 'C:\dev\ai\ananke\Ananke.exe'
+if (Get-Process -Name Ananke -ErrorAction SilentlyContinue) {
+    throw 'The previous Ananke controller is still running.'
+}
+if (Test-Path -LiteralPath $deploy) {
+    $previous = Join-Path $stage 'Ananke.previous.exe'
+    Copy-Item -LiteralPath $deploy -Destination $previous
+    if ((Get-FileHash -LiteralPath $previous).Hash -ne
+        (Get-FileHash -LiteralPath $deploy).Hash) {
+        throw 'Controller backup verification failed.'
+    }
+}
+$candidate = Join-Path $stage 'Ananke.new.exe'
+Copy-Item -LiteralPath $publishedExe -Destination $candidate
+[IO.File]::Move($candidate, $deploy, $true)
+if ((Get-FileHash -LiteralPath $deploy).Hash -ne $expectedHash) {
+    throw 'Deployed executable verification failed.'
+}
+```
+
+Launch the controller using the Ananke desktop shortcut or open `C:\dev\ai\ananke\Ananke.exe` in File Explorer. For unattended developer work, launch with `--no-browser` if needed. Existing model service pairs, weights, and Windows service registrations remain independent of the controller deployment.
+
+## 5. Verify the running build
+
+Open [Ananke](http://127.0.0.1:8090/) in desktop Chrome or the user's regular browser.
+
+- Verify the new process started after deployment. Copying a new EXE over the old one leaves an existing process serving its previous embedded UI.
+- Refresh the browser and verify the actual changed feature in the live UI.
+- Confirm the inventory reflects the contents of `C:\dev\ai\ananke`.
+- Confirm any model service that was running before the controller update is still healthy.
+
+A basic controller check is available from PowerShell.
+
+```powershell
+Get-Process -Name Ananke | Select-Object Id, StartTime, Path
+Get-NetTCPConnection -State Listen -LocalPort 8090
+(Invoke-WebRequest -NoProxy 'http://127.0.0.1:8090/' -TimeoutSec 5).StatusCode
+```
+
+If the new controller fails to launch, close that instance and restore the verified `Ananke.previous.exe` from the staging directory, then launch again.
+
+## 6. Commit and push
+
+Review intended source, tests, assets and documentation changes with Git before staging. Commit and push when requested. Keep local model/service settings, runtime logs, generated service pairs, build output and user reference files outside the commit.

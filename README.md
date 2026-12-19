@@ -1,5 +1,42 @@
 # Ananke
 
+> **CODEX ENTRY, FROM THE EMPEROR OF MANKIND HIMSERF:  THE SERVER HAS 128GB OF RAM. 32 FOR WINDOWS 96 FOR LLM/AI. THE SERVER IS A STRIX HALO.**
+
+### Verified server hardware and memory allocation
+
+The server is a GMKtec EVO-X2 (reported as `NucBox_EVO-X2`) with an AMD Ryzen AI Max+ 395 (Strix Halo), Radeon 8060S integrated GPU and 128 GiB of physical LPDDR5X unified memory. Its configured memory split allocates 32 GiB for Windows and 96 GiB for AI workloads.
+
+Local measurements on 2026-12-19 confirm this allocation.
+
+| Hardware measurement | Actual reading | Source |
+| --- | ---: | --- |
+| Installed physical memory | 128.000 GiB (137,438,953,472 bytes) | Sum of `Win32_PhysicalMemory.Capacity` |
+| Windows-visible physical memory | 31.647 GiB (33,981,009,920 bytes) | `Win32_ComputerSystem.TotalPhysicalMemory` |
+| Dedicated GPU memory exposed by DXGI | 95.829 GiB (102,895,403,008 bytes) | Ananke `/api/memory`, Radeon 8060S |
+| Processor | Ryzen AI Max+ 395, 16 cores / 32 threads | `Win32_Processor` |
+
+The small differences between configured and reported capacities reflect reserved memory and usable capacity reporting. Both pools are carved from the same physical LPDDR5X memory. Use the dedicated GPU capacity and current GPU usage for model-fit calculations. Windows-visible RAM is the host-memory pool for the operating system and applications. Track its available memory separately from VRAM, without adding shared GPU memory to the installed physical total.
+
+AMD confirms that Strix Halo supports up to 128 GB of unified memory with up to 96 GB assigned to graphics through Variable Graphics Memory. GMKtec explicitly documents the EVO-X2's adjustable 96 GB graphics-memory allocation for the 128 GB model.
+
+- [AMD Ryzen AI Max+ 395 specifications](https://www.amd.com/en/products/processors/laptop/ryzen/ai-300-series/amd-ryzen-ai-max-plus-395.html)
+- [AMD explanation of Variable Graphics Memory and the 128 GB / 96 GB configuration](https://www.amd.com/en/blogs/2025/amd-ryzen-ai-max-395-processor-breakthrough-ai-.html)
+- [GMKtec EVO-X2 specifications](https://www.gmktec.com/products/amd-ryzen%E2%84%A2-ai-max-395-evo-x2-ai-mini-pc)
+- [GMKtec graphics-memory configuration guide](https://www.gmktec.com/pages/guides-how-to-tutorial)
+
+### Measured inference performance on this server
+
+On 2026-12-19, short tests with the same 25 GiB Gemma 4 26B-A4B Q8_0 GGUF produced the following results.
+
+| Test | Observed throughput |
+| --- | ---: |
+| llama.cpp Vulkan, 99 GPU layers, flash attention, tg32 | 45.80 tokens/s |
+| Gufo (Gemma-4), native HIP benchmark, tg8 | 0.83 tokens/s |
+| Gufo (Gemma-4), HTTP completion, 16 generated tokens | 0.73 tokens/s |
+| Gufo HIP device-copy bandwidth diagnostic | 206.2 GB/s median |
+
+The same-model comparison establishes that this server can generate tens of tokens per second. The measured Gufo slowdown warrants investigation of the Gemma 4 extension, Windows HIP runtime and inference path. These are short diagnostic runs, so the exact underlying software cause remains to be established.
+
 Ananke is a local Windows controller for Gufo and [llama.cpp](https://github.com/ggml-org/llama.cpp) model services. Open the **Ananke** desktop shortcut to access [the local UI](http://127.0.0.1:8090/). The controller listens on IPv4 loopback only.
 
 ## Starting models
@@ -55,6 +92,8 @@ Use **Manage → Delete** to remove an uninstalled model configuration from Anan
 Ananke reads the largest hardware adapter's dedicated capacity through DXGI and matches it to the Windows GPU counters by adapter ID. Free VRAM is capacity minus current dedicated usage. Shared GPU usage and Windows RAM are separate. Preview and load checks compare the weight files with free VRAM when available. These checks cannot predict runtime allocations or cache size.
 
 ## Build and test the Ananke controller
+
+See [BUILD_STEPS.md](BUILD_STEPS.md) for the full Windows build, test, deployment and verification procedure.
 
 These developer commands restore dependencies, run isolated tests and publish the controller. They never launch an LLM engine. Use the Windows x64 [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) from the repository root in PowerShell.
 
