@@ -55,3 +55,25 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# Local operator files and private research (publish only reviewed documentation).
+/AGENTS.md
+/OLD_SERVICES.md
+/docs/reference/
+/docs/presets/
+/docs/output/
+/docs/Ananke-preview.html
+/*.pdf
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/*.json
+/*.jsonc
+/*.xml
+/*.exe
+/*.verified
+/*.bak
+/*.log
+/backups/
+/logs/

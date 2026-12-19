@@ -1,10 +1,10 @@
 # Ananke
 
-> **CODEX ENTRY, FROM THE EMPEROR OF MANKIND HIMSERF:  THE SERVER HAS 128GB OF RAM. 32 FOR WINDOWS 96 FOR LLM/AI. THE SERVER IS A STRIX HALO.**
+> **Reference hardware:** AMD Strix Halo with 128 GiB of unified memory, configured for 32 GiB of Windows host memory and 96 GiB of dedicated AI graphics memory.
 
 ### Verified server hardware and memory allocation
 
-The server is a GMKtec EVO-X2 (reported as `NucBox_EVO-X2`) with an AMD Ryzen AI Max+ 395 (Strix Halo), Radeon 8060S integrated GPU and 128 GiB of physical LPDDR5X unified memory. Its configured memory split allocates 32 GiB for Windows and 96 GiB for AI workloads.
+The reference system uses an AMD Ryzen AI Max+ 395 (Strix Halo), Radeon 8060S integrated GPU and 128 GiB of physical LPDDR5X unified memory. Its configured memory split allocates 32 GiB for Windows and 96 GiB for AI workloads.
 
 Local measurements on 2026-12-19 confirm this allocation.
 
