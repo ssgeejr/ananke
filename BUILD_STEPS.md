@@ -118,3 +118,19 @@ If the new controller fails to launch, close that instance and restore the verif
 ## 6. Commit and push
 
 Review intended source, tests, assets and documentation changes with Git before staging. Commit and push when requested. Keep local model/service settings, runtime logs, generated service pairs, build output and user reference files outside the commit.
+
+## 7. Build the Windows installer and release
+
+Install [Inno Setup 6.5.4](https://github.com/jrsoftware/issrc/releases/tag/is-6_5_4). After publishing the controller in step 3, run the packaging script with the actual `ISCC.exe` path.
+
+```powershell
+.\packaging\Build-Installer.ps1 -PublishDir $publish `
+    -OutputDir (Join-Path $stage 'release') `
+    -Compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+```
+
+The script verifies the published controller version, obtains the pinned WinSW 2.12.0 executable and verifies its SHA-256 digest. It emits `Ananke-Setup-<version>-win-x64.exe` and a matching `.sha256` file. The installer retains the fixed configuration directory and original WinSW source path.
+
+The [Windows build and release workflow](.github/workflows/windows-release.yml) builds the application and installer, runs the isolated tests, and exercises installation, CLI output, the empty dashboard and data preservation on uninstall on a disposable Windows runner. Run `packaging/Test-Installer.ps1` only on a fresh disposable Windows machine. It installs to the actual application path.
+
+For a public release, update `Version` in `src/Ananke.csproj`, commit and push, and verify the Windows workflow passes. Create an annotated Git tag such as `v1.1.0` matching the project version and push it. The tag workflow repeats the test and publishes the installer and checksum to [GitHub Releases](https://github.com/ssgeejr/ananke/releases) after success.

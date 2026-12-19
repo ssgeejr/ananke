@@ -1,0 +1,94 @@
+name: Windows build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - name: Download verified build tools
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'ananke-build'
+          $dependencyDir = Join-Path $stage 'release\dependencies'
+          New-Item -ItemType Directory -Path $dependencyDir -Force | Out-Null
+          $wrapper = Join-Path $dependencyDir 'WinSW-x64.exe'
+          Invoke-WebRequest -Uri 'https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe' -OutFile $wrapper
+          if ((Get-FileHash $wrapper).Hash -ne '05B82D46AD331CC16BDC00DE5C6332C1EF818DF8CEEFCD49C726553209B3A0DA') { throw 'WinSW hash mismatch' }
+          New-Item -ItemType Directory -Path 'C:\bin' -Force | Out-Null
+          if (Test-Path 'C:\bin\WinSW-x64.exe') { throw 'Unexpected pre-existing WinSW' }
+          Copy-Item -LiteralPath $wrapper -Destination 'C:\bin\WinSW-x64.exe'
+          $inno = Join-Path $stage 'innosetup-6.5.4.exe'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_5_4/innosetup-6.5.4.exe' -OutFile $inno
+          if ((Get-FileHash $inno).Hash -ne 'FA73BF47A4DA250D185D07561C2BFDA387E5E20DB77E4570004CF6A133CC10B1') { throw 'Inno Setup hash mismatch' }
+          $innoDir = Join-Path $stage 'InnoSetup'
+          $p = Start-Process -FilePath $inno -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',('/DIR="' + $innoDir + '"') -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw 'Inno Setup installation failed' }
+          "ANANKE_BUILD=$stage" >> $env:GITHUB_ENV
+          "ANANKE_ISCC=$innoDir\ISCC.exe" >> $env:GITHUB_ENV
+      - name: Build and test
+        shell: pwsh
+        run: |
+          node --check src/Web/app.js
+          if ($LASTEXITCODE) { throw 'JavaScript syntax check failed' }
+          dotnet restore tests
+          if ($LASTEXITCODE) { throw 'Restore failed' }
+          dotnet run --project tests --no-restore
+          if ($LASTEXITCODE) { throw 'Tests failed' }
+          dotnet publish src -c Release --no-restore -o "$env:ANANKE_BUILD\publish"
+          if ($LASTEXITCODE) { throw 'Publish failed' }
+      - name: Package installer
+        shell: pwsh
+        run: |
+          .\packaging\Build-Installer.ps1 -PublishDir "$env:ANANKE_BUILD\publish" -OutputDir "$env:ANANKE_BUILD\release" -Compiler $env:ANANKE_ISCC
+      - name: Smoke test installer on fresh Windows runner
+        shell: pwsh
+        run: |
+          # Tests used a temporary source copy. Let Setup create its own now.
+          Move-Item -LiteralPath 'C:\bin\WinSW-x64.exe' -Destination "$env:ANANKE_BUILD\test-source-WinSW-x64.exe"
+          $installer = Get-Item "$env:ANANKE_BUILD\release\Ananke-Setup-*-win-x64.exe"
+          .\packaging\Test-Installer.ps1 -Installer $installer.FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ananke-Windows-x64
+          path: |
+            ${{ env.ANANKE_BUILD }}/release/Ananke-Setup-*-win-x64.exe
+            ${{ env.ANANKE_BUILD }}/release/Ananke-Setup-*-win-x64.exe.sha256
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Ananke-Windows-x64
+          path: release
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $setup = Get-Item "release\Ananke-Setup-$version-win-x64.exe"
+          $checksum = Get-Item "$($setup.FullName).sha256"
+          gh release create $env:GITHUB_REF_NAME $setup.FullName $checksum.FullName --repo $env:GITHUB_REPOSITORY --verify-tag --title "Ananke $version" --generate-notes
+          if ($LASTEXITCODE) { throw 'GitHub Release creation failed' }

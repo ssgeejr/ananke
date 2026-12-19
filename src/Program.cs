@@ -6,6 +6,12 @@ using System.Text.Json;
 using Ananke;
 using static Ananke.Definition;
 
+if (await CommandLine.Handle(args) is int exitCode)
+{
+    Environment.ExitCode = exitCode;
+    return;
+}
+
 const string address = "http://127.0.0.1:8090";
 void Open() { if (!args.Contains("--no-browser")) Process.Start(new ProcessStartInfo(address) { UseShellExecute = true }); }
 using var single = new Mutex(false, @"Local\Ananke.Controller.8090", out var first);

@@ -1,5 +1,32 @@
 # Ananke
 
+Ananke is a local Windows controller for configuring and managing AI model services. It runs independently of the inference engines and keeps service configurations on your computer.
+
+## Quick start
+
+1. Open the [latest Windows release](https://github.com/ssgeejr/ananke/releases/latest) and download `Ananke-Setup-<version>-win-x64.exe` and its `.sha256` checksum. The installer supports Windows 10 (version 2004 or newer) and Windows 11 on x64. It includes the .NET runtime and WinSW, so no separate .NET installation is needed.
+2. Verify the downloaded installer with PowerShell's `Get-FileHash` and compare the result to the published checksum. The installer is unsigned. Run it under your regular Windows account with access to `C:\dev\ai` and `C:\bin`.
+3. Open **Ananke** from the Start menu or desktop. A fresh installation opens an empty library at [the local dashboard](http://127.0.0.1:8090/).
+4. Download a suitable Windows inference engine from [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) or [Gufo releases](https://github.com/gufo-org/gufo/releases). Extract the engine and obtain the GGUF model you want to run.
+5. Select **Add new model**, enter a name, choose the engine and browse to the GGUF. If your engine is installed outside the default paths below, choose **Manual** and enter its executable and working directory. Pick an available port (for example, 8080 for Gufo or 8082 for a new llama.cpp model).
+6. Review and save the configuration. In **Manage**, select **Install**, approve the Windows service elevation prompt, then select **Start**. When the service reports Ready, copy its API address and served model ID into your client.
+
+To upgrade, close the Ananke controller from Settings and run the newer installer. Existing model services can continue running. Setup backs up the previous controller and preserves model configurations, wrappers and weights. Removing Ananke via Windows Installed apps also preserves these files. Manage service uninstallations from Ananke before removing the controller if you want them removed.
+
+### Command-line options
+
+The executable remains a desktop application. In PowerShell, pipe command output to the terminal so it waits for the GUI executable to finish.
+
+```powershell
+& 'C:\dev\ai\ananke\Ananke.exe' --version | Out-Host
+& 'C:\dev\ai\ananke\Ananke.exe' --help | Out-Host
+& 'C:\dev\ai\ananke\Ananke.exe' --status | Out-Host
+```
+
+`--status` reports the currently configured model services and management port without changing their state. `--no-browser` runs the local controller without opening a browser. Launching without arguments opens the dashboard.
+
+## Reference system
+
 > **Reference hardware:** AMD Strix Halo with 128 GiB of unified memory, configured for 32 GiB of Windows host memory and 96 GiB of dedicated AI graphics memory.
 
 ### Verified server hardware and memory allocation
