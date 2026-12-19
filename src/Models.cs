@@ -53,6 +53,7 @@ public static class Definition
     public static readonly IReadOnlyDictionary<string, EnginePaths> Presets = new Dictionary<string, EnginePaths>
     {
         ["Gufo"] = new(@"C:\dev\ai\gufo\gufo.exe", @"C:\dev\ai\gufo"),
+        ["Gufo (Gemma-4)"] = new(@"C:\dev\ai\gufo-0.37.0-gemma4\bin\gufo.exe", @"C:\dev\ai\gufo-0.37.0-gemma4\bin"),
         ["llama.cpp"] = new(@"C:\dev\ai\llama.cpp\build\bin\Release\llama-server.exe", @"C:\dev\ai\llama.cpp\build\bin\Release")
     };
 
@@ -151,12 +152,12 @@ public static class Definition
     }
 
     public static string Id(Profile p) => "Ananke." + p.Name;
-    public static bool IsGufo(Profile p) => p.Engine == "Gufo";
+    public static bool IsGufo(Profile p) => p.Engine is "Gufo" or "Gufo (Gemma-4)";
 
     public static void Validate(Profile p)
     {
         NameCheck(p.Name);
-        Require(p.Engine is "Gufo" or "llama.cpp", "Choose an engine.");
+        Require(Presets.ContainsKey(p.Engine), "Choose an engine.");
         bool gufo = IsGufo(p);
         var expected = gufo ? "gufo.exe" : "llama-server.exe";
         Require(Path.GetFileName(Local(p.Executable)).Equals(expected, StringComparison.OrdinalIgnoreCase),
@@ -168,7 +169,7 @@ public static class Definition
             Require(s.Length <= 150 && !s.Any(c => char.IsControl(c) || c is '%' or '"'), "Invalid profile, model ID or version.");
         Require(!string.IsNullOrWhiteSpace(p.Label) && !string.IsNullOrWhiteSpace(p.Alias) && !p.Alias.StartsWith('-'),
             "Provide a profile name and served model ID.");
-        Require(p.Port is >= 1024 and <= 65535 && p.Port != 8090, "Choose a port between 1024 and 65535, excluding 8090.");
+        Require(p.Port is >= 1 and <= 65535 && p.Port != 8090, "Choose a port between 1 and 65535, excluding 8090.");
         Require(p.Port != 8080 || gufo, "8080 is reserved for Gufo.");
         Require(p.Port != 8081 || (!gufo && Regex.IsMatch(Path.GetFileName(p.Model), @"qwen[-_.]?3[._-]5[-_. ]4b([._-]|$)", RegexOptions.IgnoreCase)),
             "8081 is reserved for Qwen3.5 4B on llama.cpp. Choose a different free port.");

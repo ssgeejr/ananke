@@ -74,7 +74,19 @@ try
     foreach (var bad in new[] { "..\\folder", "Lpt2", "NUL.log", "dir/file", "bad ", "bad.", "a:b", "COM1", "x%PATH%" })
         Reject(() => NameCheck(bad), "Block " + bad);
     Reject(() => Xml(p with { Port = 8081 }, folder), "Reserve llama endpoint");
+    Check(XElement.Parse(Xml(p with { Port = 80 }, folder)).Element("arguments")!.Value.Contains("--port 80 "), "Gufo accepts HTTP port 80");
+    Check(XElement.Parse(Xml(p with { Port = 1 }, folder)).Element("arguments")!.Value.Contains("--port 1 "), "Allow minimum port");
+    Check(XElement.Parse(Xml(p with { Port = 65535 }, folder)).Element("arguments")!.Value.Contains("--port 65535 "), "Allow maximum port");
+    Reject(() => Xml(p with { Port = 0 }, folder), "Reject port zero");
+    Reject(() => Xml(p with { Port = 65536 }, folder), "Reject port beyond maximum");
+    Reject(() => Xml(p with { Port = 8090 }, folder), "Reserve controller port");
     var llama = p with { Engine = "llama.cpp", Executable = Path.Combine(tmp.FullName, "llama-server.exe") };
+    var gemma = p with { Engine = "Gufo (Gemma-4)", Executable = "" };
+    var gemmaXml = XElement.Parse(Xml(gemma, folder));
+    Check(gemmaXml.Element("executable")!.Value == @"C:\dev\ai\gufo-0.37.0-gemma4\bin\gufo.exe" &&
+          gemmaXml.Element("workingdirectory")!.Value == @"C:\dev\ai\gufo-0.37.0-gemma4\bin" &&
+          gemmaXml.Element("arguments")!.Value.StartsWith("serve "), "Gemma-4 preset selects its own Gufo runtime");
+    Check(Store.Import(gemmaXml.ToString()).Engine == "Gufo (Gemma-4)", "Import identifies Gemma-4 preset");
     foreach (var (profile, binary, directory) in new[]
     {
         (p, @"C:\dev\ai\gufo\gufo.exe", @"C:\dev\ai\gufo"),
@@ -103,6 +115,7 @@ try
     Reject(() => Xml(p with { PathMode = "other" }, folder), "Reject unsupported path mode");
     Check(!File.Exists(store.SettingsPath) && store.All().Count == 0, "Path presets never seed settings or inventory");
     Reject(() => Xml(llama with { Port = 8080 }, folder), "Reserve Gufo endpoint");
+    Check(XElement.Parse(Xml(llama with { Port = 80 }, folder)).Element("arguments")!.Value.Contains("--port 80 "), "llama.cpp accepts HTTP port 80");
     Reject(() => Xml(llama with { Port = 8081 }, folder), "Reject other weights on 8081");
     Check(Xml(llama, folder).Contains("--alias") && !Xml(llama, folder).Contains("--sessions"), "Separate engine argument formats");
     Reject(() => Xml(p with { Extra = "--port 4422" }, folder), "Block conflicting flags");
@@ -163,6 +176,18 @@ try
     Check(Directory.GetFiles(backup).Length == 2 && store.All().Count == 1, "Back up both files outside inventory");
     File.WriteAllText(store.XmlPath(p.Name), xml.Replace("--sessions 1", "--sessions 2"));
     Check(!store.All().Single().Managed, "Modified XML cannot trigger service actions");
+    Reject(() => store.Delete(new(p.Name, store.All().Single().Revision)), "Deletion rejects modified XML");
+    File.WriteAllText(store.XmlPath(p.Name), xml);
+    e = store.All().Single();
+    File.WriteAllText(store.FileFor(e.Name, ".verified"), e.Revision);
+    Reject(() => store.Delete(new(e.Name, "stale")), "Deletion rejects stale revision");
+    store.Delete(new(e.Name, e.Revision));
+    Check(store.All().Count == 0 && !File.Exists(store.Wrapper(e.Name)) &&
+          !File.Exists(store.FileFor(e.Name, ".verified")), "Delete removes pair and verification stamp from inventory");
+    var deleted = Directory.GetDirectories(Path.Combine(folder, "backups", e.Name), "deleted-*").Single();
+    Check(File.ReadAllText(Path.Combine(deleted, e.Name + ".xml")) == xml &&
+          HashFile(Path.Combine(deleted, e.Name + ".exe")) == HashFile(Store.Source) && File.Exists(f1),
+          "Deletion archives pair and preserves weights");
     var other = new Store(Path.Combine(tmp.FullName, "independent"), Store.Source);
     Check(other.All().Count == 0, "Another root cannot inherit models or configuration");
     Check(!Directory.Exists(other.Root), "Empty reads leave folder absent");

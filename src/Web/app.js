@@ -197,14 +197,14 @@ function bindEnginePaths(el,p){
 }
 function editor(p={},entry=null,notice=''){
  current=entry;latestPreview=null;
- const gufo=p.engine==='Gufo',llama=p.engine==='llama.cpp';
+ const gufo=['Gufo','Gufo (Gemma-4)'].includes(p.engine),llama=p.engine==='llama.cpp';
  const numeric=(title,key,v,min=0,step=1)=>input(title,key,p[key]??v,`type="number" min="${min}" step="${step}" placeholder="Engine default"`);
  const options=state.items.filter(i=>profile(i)).map(i=>[i.entry.name,i.entry.name+' / '+profile(i).label]);
  const extra=gufo?'--max-tokens, --max-pending, --max-pending-per-client, --cache-ram-bytes, --repeat-last-n, --reasoning-budget, --prefill-weights':'--threads-batch, --ubatch-size, --flash-attn, --load-mode, --reasoning-format, --keep, --repeat-last-n, --cache-prompt, --cont-batching';
  const form=`${notice?'<div class="warning">'+esc(notice)+'</div>':''}
  <form id="editor" class="grid">
  ${input('Model Name','name',p.name,entry?'readonly':'maxlength="100" placeholder="Name for the service files"','wide')}
- ${select('Define Engine','engine',[['','Choose an engine'],['Gufo','GUFO'],['llama.cpp','LLAMA.CPP']],p.engine)}
+ ${select('Define Engine','engine',[['','Choose an engine'],['Gufo','GUFO'],['Gufo (Gemma-4)','GUFO (Gemma-4)'],['llama.cpp','LLAMA.CPP']],p.engine)}
  ${gufo||llama?select('Engine paths','pathMode',[['default','Default'],['manual','Manual']]):''}
  ${gufo||llama?pathInput(gufo?'Gufo executable':'llama.cpp executable','executable','',gufo?'gufo':'llama')+
  pathInput('Working directory','workingDirectory','','directory'):''}
@@ -214,7 +214,7 @@ function editor(p={},entry=null,notice=''){
  ${pathInput('Find Model (.gguf)','model',p.model,'model')}
  <small class="wide break" id="parts">Select the model weights. Numbered parts stay together.</small>
  ${input('Profile name','label',p.label??'Default') }${input('Served model ID','alias',p.alias??p.name)}
- ${numeric('Endpoint port','port','',1024)}${select('Thinking','think',['auto','on','off'],p.think)}
+ ${numeric('Endpoint port','port','',1)}${select('Thinking','think',['auto','on','off'],p.think)}
  ${numeric('Context length (tokens)','context',32768,128)}${numeric('Sessions','sessions',1,1)}
  <small class="wide">8080 is reserved for Gufo and 8081 for Qwen3.5 4B on llama.cpp. Use a free port for other llama.cpp models.</small>
  <details class="wide"><summary>Advanced configuration</summary><div class="grid">
@@ -237,7 +237,7 @@ function editor(p={},entry=null,notice=''){
  if(!p.engine)el.name.focus();
  f.oninput=()=>{latestPreview=null;$('#review').hidden=true;$('#err').textContent=''};
  el.engine.onchange=()=>{
-  const g=el.engine.value==='Gufo',s=state.settings;
+  const g=['Gufo','Gufo (Gemma-4)'].includes(el.engine.value),s=state.settings;
   editor({name:el.name.value,engine:el.engine.value,model:el.model?.value,label:el.label?.value,alias:el.alias?.value||el.name.value,
    pathMode:'default',context:g?s.gufoContext:s.llamaContext},entry);
  };
@@ -302,7 +302,7 @@ function details(name){
  ${copyLine('API address','http://127.0.0.1:'+p.port+'/v1') }${copyLine('Model ID',l.actual||p.alias)}
  ${copyLine('Model weights',p.model)}${copyLine('Engine',p.executable)}${copyLine('Working directory',p.workingDirectory??parentFolder(p.executable))}`:''}
  <div class="row">${tools}</div>`,
- btn('Close','close','start')+(p?btn('Clone','clone','','',name):'')+
+ btn('Close','close','start')+(!e.issue&&e.managed&&!i.busy?btn('Delete','delete','danger','',name):'')+(p?btn('Clone','clone','','',name):'')+
  (!e.issue&&e.managed?btn('Edit configuration','edit','primary','',name):''));
 }
 
@@ -442,6 +442,15 @@ async function act(action,key,b){
  if(action==='saveSettings'){await api('settings',values($('#settings')));await refresh();toast('Defaults saved');return}
  if(action==='browse'){openPicker(b,key);return}
  if(action==='details'){details(key);return}
+ if(action==='delete'){
+  if(item.live.installed)throw Error('Uninstall this service before deleting its configuration.');
+  confirmAction('Delete model configuration?',`<p>Remove <b>${esc(key)}</b> from Ananke? Its EXE and XML will be moved to backups. The GGUF weights and logs will remain on disk.</p>`,'Delete',async()=>{
+   await api('delete',target(item.entry));
+   dialog.close();
+   await refresh();
+   toast('Model configuration deleted. Backup retained.');
+  },true);return;
+ }
  if(action==='edit'){editor(profile(item),item.entry);return}
  if(action==='clone'){editor({...profile(item),name:'',alias:''},null,'Give this profile a unique model name for its own service pair. The weights are shared.');return}
  if(action==='check'||action==='preview'){await review(action==='preview');return}

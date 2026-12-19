@@ -80,6 +80,7 @@ try
             switch (action)
             {
                 case "save": store.Save(Input<Change>()); break;
+                case "delete": store.Delete(Input<Target>()); break;
                 case "settings": store.SaveSettings(Input<Options>()); break;
                 case "service": return Results.Ok(await control.Run(Input<Operation>()));
                 case "shutdown":

@@ -57,7 +57,8 @@ public class Store(string root, string original)
         var exe = x.Element("executable")?.Value.Trim() ?? "";
         string engine = Path.GetFileName(exe).ToLowerInvariant() switch
         {
-            "gufo.exe" => "Gufo",
+            "gufo.exe" => exe.Equals(Presets["Gufo (Gemma-4)"].Executable, StringComparison.OrdinalIgnoreCase)
+                ? "Gufo (Gemma-4)" : "Gufo",
             "llama-server.exe" => "llama.cpp",
             _ => throw new InvalidDataException("Unrecognized engine executable.")
         };
@@ -211,6 +212,33 @@ public class Store(string root, string original)
     }
     public bool NeedsReinstall(Entry e, Registration? reg) => reg != null && e.Managed &&
         (!reg.Automatic || !e.Automatic || (File.Exists(InstalledHash(e)) && Read(InstalledHash(e)) != e.Revision));
+
+    public void Delete(Target target)
+    {
+        var entry = Current(target);
+        Require(entry.Managed && entry.Issue == null, "Only complete Ananke pairs can be deleted.");
+        Require(Windows.Registration(entry.Service) == null, "Uninstall the service before deleting it.");
+        VerifyWrapper(entry.Name);
+        var backup = Path.Combine(root, "backups", entry.Name, "deleted-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(backup);
+        var moved = new List<(string Source, string Destination)>();
+        try
+        {
+            foreach (var source in new[] { Wrapper(entry.Name), XmlPath(entry.Name), FileFor(entry.Name, ".verified") })
+            {
+                if (source.EndsWith(".verified") && !File.Exists(source)) continue;
+                var destination = Path.Combine(backup, Path.GetFileName(source));
+                File.Move(source, destination);
+                moved.Add((source, destination));
+            }
+        }
+        catch
+        {
+            foreach (var (source, destination) in moved.AsEnumerable().Reverse())
+                File.Move(destination, source);
+            throw;
+        }
+    }
 
     public void Save(Change c)
     {
