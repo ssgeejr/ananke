@@ -52,18 +52,22 @@ public static class Definition
 {
     public static readonly IReadOnlyDictionary<string, EnginePaths> Presets = new Dictionary<string, EnginePaths>
     {
-        ["Gufo"] = new(@"C:\dev\ai\gufo\gufo.exe", @"C:\dev\ai\gufo"),
-        ["Gufo (Gemma-4)"] = new(@"C:\dev\ai\gufo-0.37.0-gemma4\bin\gufo.exe", @"C:\dev\ai\gufo-0.37.0-gemma4\bin"),
-        ["llama.cpp"] = new(@"C:\dev\ai\llama.cpp\build\bin\Release\llama-server.exe", @"C:\dev\ai\llama.cpp\build\bin\Release")
+        ["Gufo"] = new("", ""),
+        ["Gufo (Gemma-4)"] = new("", ""),
+        ["llama.cpp"] = new("", "")
     };
 
-    public static Profile ResolvePaths(Profile p)
+    public static Dictionary<string, EnginePaths> ConfiguredPaths(Options options) =>
+        Presets.ToDictionary(e => e.Key, e => options.Engines?.GetValueOrDefault(e.Key) ?? e.Value);
+
+    public static Profile ResolvePaths(Profile p, Options? options = null)
     {
-        if (!Presets.TryGetValue(p.Engine, out var preset)) throw new ArgumentException("Choose an engine.");
+        if (!Presets.ContainsKey(p.Engine)) throw new ArgumentException("Choose an engine.");
+        var preset = ConfiguredPaths(options ?? new())[p.Engine];
         return p.PathMode switch
         {
-            // Existing definitions used the executable's parent and had no mode field.
-            null when !string.IsNullOrEmpty(p.Executable) => p,
+            // A saved profile always retains its executable and directory.
+            null or "default" when !string.IsNullOrEmpty(p.Executable) => p,
             null or "default" => p with { PathMode = "default", Executable = preset.Executable, WorkingDirectory = preset.WorkingDirectory },
             "manual" => p,
             _ => throw new ArgumentException("Choose Default or Manual engine paths.")
@@ -71,6 +75,14 @@ public static class Definition
     }
 
     public static string WorkDir(Profile p) => p.WorkingDirectory ?? Path.GetDirectoryName(p.Executable)!;
+
+    public static void CheckEnginePaths(string engine, EnginePaths paths)
+    {
+        var expected = engine == "llama.cpp" ? "llama-server.exe" : "gufo.exe";
+        Require(Path.GetFileName(Local(paths.Executable)).Equals(expected, StringComparison.OrdinalIgnoreCase), $"Choose {expected}.");
+        CheckExecutable(paths.Executable);
+        Require(Directory.Exists(Local(paths.WorkingDirectory)), "Working directory does not exist — " + paths.WorkingDirectory);
+    }
 
     public static void CheckRuntime(Profile p)
     {
@@ -170,9 +182,6 @@ public static class Definition
         Require(!string.IsNullOrWhiteSpace(p.Label) && !string.IsNullOrWhiteSpace(p.Alias) && !p.Alias.StartsWith('-'),
             "Provide a profile name and served model ID.");
         Require(p.Port is >= 1 and <= 65535 && p.Port != 8090, "Choose a port between 1 and 65535, excluding 8090.");
-        Require(p.Port != 8080 || gufo, "8080 is reserved for Gufo.");
-        Require(p.Port != 8081 || (!gufo && Regex.IsMatch(Path.GetFileName(p.Model), @"qwen[-_.]?3[._-]5[-_. ]4b([._-]|$)", RegexOptions.IgnoreCase)),
-            "8081 is reserved for Qwen3.5 4B on llama.cpp. Choose a different free port.");
         Require(p.Host is "127.0.0.1" or "0.0.0.0", "Choose a supported bind address.");
         Require(p.Context is >= 128 and <= 4194304 && p.Sessions is >= 1 and <= 128, "Review context length and sessions.");
         Require(p.Think is "auto" or "on" or "off", "Unknown reasoning option.");

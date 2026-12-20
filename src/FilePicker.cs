@@ -9,18 +9,20 @@ public record PickerListing(string Directory, string? Parent, PickerItem[] Items
 // It never reads model contents or adds discovered files to the inventory.
 public static class FilePicker
 {
-    public const string ModelHome = @"C:\dev\ai\models";
+    public static string ModelHome => Store.UserHome;
 
     public static PickerListing List(string kind, string directory, Options settings)
     {
-        Require(kind is "model" or "companion" or "gufo" or "llama" or "directory", "Unknown file type.");
+        Require(kind is "model" or "companion" or "gufo" or "gemma" or "llama" or "directory", "Unknown file type.");
         if (string.IsNullOrWhiteSpace(directory))
             directory = kind switch
             {
-                "gufo" => Presets["Gufo"].WorkingDirectory,
-                "llama" => Presets["llama.cpp"].WorkingDirectory,
+                "gufo" => ConfiguredPaths(settings)["Gufo"].WorkingDirectory,
+                "gemma" => ConfiguredPaths(settings)["Gufo (Gemma-4)"].WorkingDirectory,
+                "llama" => ConfiguredPaths(settings)["llama.cpp"].WorkingDirectory,
                 _ => string.IsNullOrWhiteSpace(settings.ModelFolder) ? ModelHome : settings.ModelFolder
             };
+        if (string.IsNullOrWhiteSpace(directory)) directory = ModelHome;
 
         var folder = new DirectoryInfo(Path.TrimEndingDirectorySeparator(Local(directory)));
         for (var dir = folder; dir != null; dir = dir.Parent)
@@ -33,7 +35,7 @@ public static class FilePicker
         {
             "model" => name.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) && !IsCompanion(name),
             "companion" => name.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase),
-            "gufo" => name.Equals("gufo.exe", StringComparison.OrdinalIgnoreCase),
+            "gufo" or "gemma" => name.Equals("gufo.exe", StringComparison.OrdinalIgnoreCase),
             "llama" => name.Equals("llama-server.exe", StringComparison.OrdinalIgnoreCase),
             _ => false
         };

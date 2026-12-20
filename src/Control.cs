@@ -83,12 +83,14 @@ public class Control(Store store)
             var reinstall = store.NeedsReinstall(entry, registration);
             return new { entry, live, busy, verified, reinstall, automatic = registration?.Automatic, selected = selections.GetValueOrDefault(port) == entry.Name };
         }));
+        var settings = store.Settings();
         return new
         {
             folder = store.Root,
             items,
-            settings = store.Settings(),
-            presets = Presets,
+            settings,
+            configFile = store.SettingsPath,
+            presets = ConfiguredPaths(settings),
             memory = entries.Count == 0 ? null : Windows.Resources(),
             time = DateTimeOffset.Now,
             occupied = entries.Where(e => e.Deployed != null).Select(e => e.Deployed!.Port).Distinct().Where(Windows.Listening).ToArray()
@@ -224,8 +226,7 @@ public class Control(Store store)
                 if (steps.Contains("install"))
                 {
                     ValidateFiles(p);
-                    Directory.CreateDirectory(store.LogFolder(e.Name));
-                    if (p.DiskGiB > 0) Directory.CreateDirectory(Path.Combine(store.Root, "cache", p.Name));
+                    Windows.PrepareServiceAccess(store, e);
                 }
                 if (steps.Contains("start") && reg?.Status == "Stopped")
                 {

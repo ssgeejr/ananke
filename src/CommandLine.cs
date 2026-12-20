@@ -63,6 +63,7 @@ internal static class CommandLine
                     var control = new Control(store);
                     Console.WriteLine($"Ananke {Version}");
                     Console.WriteLine($"Configuration directory: {Store.Folder}");
+                    Console.WriteLine($"Settings: {store.SettingsPath}");
                     Console.WriteLine($"Management port 8090: {(Windows.Listening(8090) ? "Listening" : "Free")}");
                     Console.WriteLine($"WinSW: {(File.Exists(Store.Source) ? "Present" : "Missing")} ({Store.Source})");
                     var entries = store.All();

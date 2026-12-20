@@ -7,14 +7,18 @@ using static Ananke.Definition;
 namespace Ananke;
 
 public record Entry(string Name, Profile? Deployed, string Service, string Revision, bool Managed, string? Issue, bool Automatic);
-public record Change(Profile Profile, string? Revision, string? Preview);
+public record Change(Profile Profile, string? Revision, string? Preview, bool RememberEngine = false);
 public record Target(string Name, string Revision);
-public record Options(string ModelFolder = "", int? GufoContext = null, int? LlamaContext = null);
+public record Options(string ModelFolder = "", int? GufoContext = null, int? LlamaContext = null,
+    Dictionary<string, EnginePaths>? Engines = null);
 
 public class Store(string root, string original)
 {
-    public const string Folder = @"C:\dev\ai\ananke";
-    public const string Source = @"C:\bin\WinSW-x64.exe";
+    public static string UserHome => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    public static string AppFolder => Path.Combine(UserHome, "AppData", "Ananke");
+    public static string ConfigFolder => Path.Combine(UserHome, "config", "ananke");
+    public static string Folder => Path.Combine(ConfigFolder, "models");
+    public static string Source => Path.Combine(AppFolder, "WinSW-x64.exe");
     public string Root => root;
     public string FileFor(string name, string ext)
     {
@@ -24,13 +28,25 @@ public class Store(string root, string original)
     public string Wrapper(string name) => FileFor(name, ".exe");
     public string XmlPath(string name) => FileFor(name, ".xml");
     public string LogFolder(string name) { NameCheck(name); return Path.Combine(root, "logs", name); }
-    public string SettingsPath => Path.Combine(root, "settings.json");
-    public Options Settings() => File.Exists(SettingsPath) ? JsonSerializer.Deserialize<Options>(Read(SettingsPath), Json) ?? new() : new();
+    public string SettingsPath => Path.Combine(Path.GetDirectoryName(root)!, "config.toml");
+    public Options Settings() => File.Exists(SettingsPath) ? SettingsFile.Parse(Read(SettingsPath)) : new();
+    public void Initialize()
+    {
+        Directory.CreateDirectory(root);
+        if (!File.Exists(SettingsPath)) Write(SettingsPath, SettingsFile.Format(new()), false);
+    }
     public void SaveSettings(Options opt)
     {
         if (opt.ModelFolder != "") Require(Directory.Exists(Local(opt.ModelFolder)), "Model folder does not exist.");
         foreach (var ctx in new[] { opt.GufoContext, opt.LlamaContext }) Require(ctx is null or >= 128 and <= 4194304, "Invalid default context.");
-        Write(SettingsPath, JsonSerializer.Serialize(opt, Json), true);
+        foreach (var (engine, paths) in opt.Engines ?? [])
+        {
+            Require(Presets.ContainsKey(engine), "Unknown engine.");
+            if (paths.Executable == "" && paths.WorkingDirectory == "") continue;
+            CheckEnginePaths(engine, paths);
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+        Write(SettingsPath, SettingsFile.Format(opt), true);
     }
 
     public static string Read(string path)
@@ -57,7 +73,8 @@ public class Store(string root, string original)
         var exe = x.Element("executable")?.Value.Trim() ?? "";
         string engine = Path.GetFileName(exe).ToLowerInvariant() switch
         {
-            "gufo.exe" => exe.Equals(Presets["Gufo (Gemma-4)"].Executable, StringComparison.OrdinalIgnoreCase)
+            "gufo.exe" => (x.Element("description")?.Value.StartsWith("Gufo (Gemma-4) / ", StringComparison.Ordinal) == true ||
+                exe.Contains("gemma4", StringComparison.OrdinalIgnoreCase))
                 ? "Gufo (Gemma-4)" : "Gufo",
             "llama-server.exe" => "llama.cpp",
             _ => throw new InvalidDataException("Unrecognized engine executable.")
@@ -73,7 +90,6 @@ public class Store(string root, string original)
         var model = Arg("--model|-m");
         Require(model != "", "Missing model argument.");
         var directory = x.Element("workingdirectory")?.Value.Trim() ?? Path.GetDirectoryName(exe);
-        var preset = Presets[engine];
         return new Profile
         {
             Name = name,
@@ -81,7 +97,7 @@ public class Store(string root, string original)
             Engine = engine,
             Executable = exe,
             WorkingDirectory = directory,
-            PathMode = exe == preset.Executable && directory == preset.WorkingDirectory ? "default" : "manual",
+            PathMode = "manual",
             Model = model,
             Alias = Arg("--served-model-name|--alias", name),
             Host = Arg("--host", "127.0.0.1"),
@@ -165,7 +181,7 @@ public class Store(string root, string original)
 
     public (Entry? Previous, string Xml, Weights Weights) Check(Change c)
     {
-        var p = ResolvePaths(c.Profile);
+        var p = ResolvePaths(c.Profile, Settings());
         var xml = Xml(p, root);
         var prior = Lookup(p.Name);
         Require(prior?.Revision == c.Revision && prior?.Issue == null && (prior == null || prior.Name == p.Name),
@@ -243,17 +259,28 @@ public class Store(string root, string original)
     public void Save(Change c)
     {
         var (prior, xml, _) = Check(c);
-        var p = ResolvePaths(c.Profile);
+        var p = ResolvePaths(c.Profile, Settings());
         Require(c.Preview == null || c.Preview == Hash(xml), "Preview changed. Review the current XML.");
+        var registration = prior == null ? null : Windows.Registration(prior.Service);
+        if (prior?.Deployed != null)
+        {
+            Require(prior.Managed && (registration == null || Windows.Matches(this, prior, registration)), "Service registration does not match this pair.");
+            Require(registration == null || registration.Status == "Stopped" || prior.Deployed.Port == p.Port, "Stop the service before changing its port.");
+        }
+        // Persist a selected default only when the user explicitly requests it.
+        if (c.RememberEngine)
+        {
+            var options = Settings();
+            var engines = ConfiguredPaths(options);
+            engines[p.Engine] = new(p.Executable, WorkDir(p));
+            SaveSettings(options with { Engines = engines });
+        }
         Directory.CreateDirectory(root);
         if (prior?.Deployed != null)
         {
-            var reg = Windows.Registration(prior.Service);
-            Require(prior.Managed && (reg == null || Windows.Matches(this, prior, reg)), "Service registration does not match this pair.");
-            Require(reg == null || reg.Status == "Stopped" || prior.Deployed.Port == p.Port, "Stop the service before changing its port.");
             if (prior.Revision == Hash(xml)) return;
             Backup(prior);
-            if (reg != null && !File.Exists(InstalledHash(prior))) RecordInstallation(prior);
+            if (registration != null && !File.Exists(InstalledHash(prior))) RecordInstallation(prior);
             Write(XmlPath(p.Name), xml, true);
         }
         else

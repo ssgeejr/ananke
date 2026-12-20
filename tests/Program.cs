@@ -19,8 +19,10 @@ void Reject(Action a, string title)
 var tmp = Directory.CreateTempSubdirectory("AnankeTest-");
 try
 {
+    var wrapper = Environment.GetEnvironmentVariable("ANANKE_TEST_WRAPPER") ?? Store.Source;
+    Check(File.Exists(wrapper), "WinSW fixture is available");
     var folder = Path.Combine(tmp.FullName, "empty");
-    var store = new Store(folder, Store.Source);
+    var store = new Store(folder, wrapper);
     var control = new Ananke.Control(store);
     var state = JsonSerializer.SerializeToElement(await control.Snapshot(), Json);
     Check(!Directory.Exists(folder) && state.GetProperty("items").GetArrayLength() == 0, "No first-run writes or seeded services");
@@ -73,7 +75,7 @@ try
     var p = new Profile { Name = "Test " + Guid.NewGuid().ToString("N")[..10], Engine = "Gufo", Model = f1, Executable = exe, Alias = "API & test", Port = 48661 };
     foreach (var bad in new[] { "..\\folder", "Lpt2", "NUL.log", "dir/file", "bad ", "bad.", "a:b", "COM1", "x%PATH%" })
         Reject(() => NameCheck(bad), "Block " + bad);
-    Reject(() => Xml(p with { Port = 8081 }, folder), "Reserve llama endpoint");
+    Check(Xml(p with { Port = 8081 }, folder).Contains("--port 8081 "), "Allow Gufo on a user-selected port");
     Check(XElement.Parse(Xml(p with { Port = 80 }, folder)).Element("arguments")!.Value.Contains("--port 80 "), "Gufo accepts HTTP port 80");
     Check(XElement.Parse(Xml(p with { Port = 1 }, folder)).Element("arguments")!.Value.Contains("--port 1 "), "Allow minimum port");
     Check(XElement.Parse(Xml(p with { Port = 65535 }, folder)).Element("arguments")!.Value.Contains("--port 65535 "), "Allow maximum port");
@@ -81,31 +83,48 @@ try
     Reject(() => Xml(p with { Port = 65536 }, folder), "Reject port beyond maximum");
     Reject(() => Xml(p with { Port = 8090 }, folder), "Reserve controller port");
     var llama = p with { Engine = "llama.cpp", Executable = Path.Combine(tmp.FullName, "llama-server.exe") };
-    var gemma = p with { Engine = "Gufo (Gemma-4)", Executable = "" };
+    var gemmaDirectory = Directory.CreateDirectory(Path.Combine(tmp.FullName, "gemma")).FullName;
+    var gemmaExe = Path.Combine(gemmaDirectory, "gufo.exe");
+    File.Copy(exe, gemmaExe);
+    File.Copy(exe, llama.Executable);
+    var gemma = p with { Engine = "Gufo (Gemma-4)", Executable = gemmaExe, WorkingDirectory = gemmaDirectory };
     var gemmaXml = XElement.Parse(Xml(gemma, folder));
-    Check(gemmaXml.Element("executable")!.Value == @"C:\dev\ai\gufo-0.37.0-gemma4\bin\gufo.exe" &&
-          gemmaXml.Element("workingdirectory")!.Value == @"C:\dev\ai\gufo-0.37.0-gemma4\bin" &&
+    Check(gemmaXml.Element("executable")!.Value == gemmaExe &&
+          gemmaXml.Element("workingdirectory")!.Value == gemmaDirectory &&
           gemmaXml.Element("arguments")!.Value.StartsWith("serve "), "Gemma-4 preset selects its own Gufo runtime");
     Check(Store.Import(gemmaXml.ToString()).Engine == "Gufo (Gemma-4)", "Import identifies Gemma-4 preset");
-    foreach (var (profile, binary, directory) in new[]
+    var defaults = new Options(tmp.FullName, 16384, 8192, new()
     {
-        (p, @"C:\dev\ai\gufo\gufo.exe", @"C:\dev\ai\gufo"),
-        (llama, @"C:\dev\ai\llama.cpp\build\bin\Release\llama-server.exe", @"C:\dev\ai\llama.cpp\build\bin\Release")
-    })
+        ["Gufo"] = new(exe, tmp.FullName),
+        ["Gufo (Gemma-4)"] = new(gemmaExe, gemmaDirectory),
+        ["llama.cpp"] = new(llama.Executable, tmp.FullName)
+    });
+    Check(!File.Exists(store.SettingsPath) && store.All().Count == 0, "Read-only inventory creates no settings");
+    Check(state.GetProperty("presets").EnumerateObject().All(e => e.Value.GetProperty("executable").GetString() == ""), "Fresh defaults have no machine-specific paths");
+    store.Initialize();
+    Check(File.Exists(store.SettingsPath) && store.All().Count == 0, "Initializes TOML but no model profiles");
+    store.SaveSettings(defaults);
+    Check(File.ReadAllText(store.SettingsPath).Contains("[engines.") && store.Settings().Engines!["Gufo (Gemma-4)"] == defaults.Engines!["Gufo (Gemma-4)"], "TOML persists all engine defaults");
+    Check(store.Settings().ModelFolder == tmp.FullName && store.Settings().GufoContext == 16384 && store.Settings().LlamaContext == 8192, "TOML round-trips settings");
+    state = JsonSerializer.SerializeToElement(await control.Snapshot(), Json);
+    foreach (var profile in new[] { p, gemma, llama })
     {
         var engine = profile.Engine;
+        var (binary, directory) = defaults.Engines![engine];
         var preset = state.GetProperty("presets").GetProperty(engine);
         Check(preset.GetProperty("executable").GetString() == binary &&
               preset.GetProperty("workingDirectory").GetString() == directory, engine + " UI path preset");
         var fresh = profile with { Executable = "" };
-        var standard = XElement.Parse(Xml(fresh, folder));
+        var standard = XElement.Parse(Xml(ResolvePaths(fresh, store.Settings()), folder));
         Check(standard.Element("executable")!.Value == binary && standard.Element("workingdirectory")!.Value == directory,
-            engine + " supplies both paths with no user configuration");
+            engine + " supplies both user-configured paths");
         var manual = profile with { PathMode = "manual", WorkingDirectory = folder };
         var alternate = XElement.Parse(Xml(manual, folder));
         Check(alternate.Element("executable")!.Value == profile.Executable && alternate.Element("workingdirectory")!.Value == folder,
             engine + " manual paths are independent");
-        Check(Xml(manual with { PathMode = "default" }, folder) == Xml(fresh, folder), engine + " reset ignores stale overrides");
+        var remembered = ResolvePaths(fresh, store.Settings());
+        var changedDefaults = new Options(Engines: new() { [engine] = new(exe, folder) });
+        Check(ResolvePaths(remembered, changedDefaults) == remembered, engine + " deployed paths remain stable across settings changes");
         var imported = Store.Import(alternate.ToString());
         Check(imported.PathMode == "manual" && imported.WorkingDirectory == folder, engine + " import retains manual directory");
     }
@@ -113,10 +132,10 @@ try
     Reject(() => store.Check(new(p with { PathMode = "manual", WorkingDirectory = Path.Combine(folder, "absent") }, null, null)), "Reject missing working directory");
     Reject(() => Xml(p with { PathMode = "manual", WorkingDirectory = @"..\outside" }, folder), "Reject relative working directory");
     Reject(() => Xml(p with { PathMode = "other" }, folder), "Reject unsupported path mode");
-    Check(!File.Exists(store.SettingsPath) && store.All().Count == 0, "Path presets never seed settings or inventory");
-    Reject(() => Xml(llama with { Port = 8080 }, folder), "Reserve Gufo endpoint");
+    Check(File.Exists(store.SettingsPath) && store.All().Count == 0, "Settings never seed model inventory");
+    Check(Xml(llama with { Port = 8080 }, folder).Contains("--port 8080 "), "Allow llama.cpp on a user-selected port");
     Check(XElement.Parse(Xml(llama with { Port = 80 }, folder)).Element("arguments")!.Value.Contains("--port 80 "), "llama.cpp accepts HTTP port 80");
-    Reject(() => Xml(llama with { Port = 8081 }, folder), "Reject other weights on 8081");
+    Check(Xml(llama with { Port = 8081 }, folder).Contains("--port 8081 "), "Allow any llama.cpp model on port 8081");
     Check(Xml(llama, folder).Contains("--alias") && !Xml(llama, folder).Contains("--sessions"), "Separate engine argument formats");
     Reject(() => Xml(p with { Extra = "--port 4422" }, folder), "Block conflicting flags");
     Reject(() => Xml(p with { Extra = "--max-tokens 10 & whoami" }, folder), "Allow only supported tokens");
@@ -132,14 +151,18 @@ try
     store.Save(change);
     var e = store.All().Single();
     Check(Directory.GetFiles(folder).Length == 2 && e.Automatic && e.Managed && e.Deployed == p && e.Issue == null, "One save creates exactly the managed automatic pair");
-    var restarted = new Ananke.Control(new Store(folder, Store.Source));
+    Ananke.Windows.PrepareServiceAccess(store, e);
+    Check(Directory.Exists(store.LogFolder(e.Name)) &&
+          File.Exists(store.Wrapper(e.Name)) && store.All().Single().Revision == e.Revision,
+          "Prepare LocalService access within isolated fixture without changing the pair");
+    var restarted = new Ananke.Control(new Store(folder, wrapper));
     var restored = JsonSerializer.SerializeToElement(await restarted.Snapshot(), Json).GetProperty("items").EnumerateArray().Single();
     Check(restored.GetProperty("entry").GetProperty("deployed").Deserialize<Profile>(Json) == p &&
           restored.GetProperty("live").GetProperty("status").GetString() == "Not installed", "Saved pair survives a controller restart");
     restarted.Preview(new(p, e.Revision, null));
     Check(store.All().Single().Revision == e.Revision, "Preview leaves saved service files alone");
     Reject(() => store.Save(change), "Reject stale write");
-    Check(File.ReadAllText(store.XmlPath(p.Name)) == xml && HashFile(store.Wrapper(p.Name)) == HashFile(Store.Source), "Byte-identical WinSW copy and exact XML");
+    Check(File.ReadAllText(store.XmlPath(p.Name)) == xml && HashFile(store.Wrapper(p.Name)) == HashFile(wrapper), "Byte-identical WinSW copy and exact XML");
     Check((await control.Probe(e)).Status == "Not installed", "Creation does not register or launch");
     var statusInfo = new System.Diagnostics.ProcessStartInfo(store.Wrapper(e.Name), "status")
     {
@@ -186,9 +209,9 @@ try
           !File.Exists(store.FileFor(e.Name, ".verified")), "Delete removes pair and verification stamp from inventory");
     var deleted = Directory.GetDirectories(Path.Combine(folder, "backups", e.Name), "deleted-*").Single();
     Check(File.ReadAllText(Path.Combine(deleted, e.Name + ".xml")) == xml &&
-          HashFile(Path.Combine(deleted, e.Name + ".exe")) == HashFile(Store.Source) && File.Exists(f1),
+          HashFile(Path.Combine(deleted, e.Name + ".exe")) == HashFile(wrapper) && File.Exists(f1),
           "Deletion archives pair and preserves weights");
-    var other = new Store(Path.Combine(tmp.FullName, "independent"), Store.Source);
+    var other = new Store(Path.Combine(tmp.FullName, "independent", "models"), wrapper);
     Check(other.All().Count == 0, "Another root cannot inherit models or configuration");
     Check(!Directory.Exists(other.Root), "Empty reads leave folder absent");
     Console.WriteLine($"{passed} checks passed.");

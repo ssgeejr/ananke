@@ -35,9 +35,6 @@ jobs:
           $wrapper = Join-Path $dependencyDir 'WinSW-x64.exe'
           Invoke-WebRequest -Uri 'https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe' -OutFile $wrapper
           if ((Get-FileHash $wrapper).Hash -ne '05B82D46AD331CC16BDC00DE5C6332C1EF818DF8CEEFCD49C726553209B3A0DA') { throw 'WinSW hash mismatch' }
-          New-Item -ItemType Directory -Path 'C:\bin' -Force | Out-Null
-          if (Test-Path 'C:\bin\WinSW-x64.exe') { throw 'Unexpected pre-existing WinSW' }
-          Copy-Item -LiteralPath $wrapper -Destination 'C:\bin\WinSW-x64.exe'
           $inno = Join-Path $stage 'innosetup-6.5.4.exe'
           Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_5_4/innosetup-6.5.4.exe' -OutFile $inno
           if ((Get-FileHash $inno).Hash -ne 'FA73BF47A4DA250D185D07561C2BFDA387E5E20DB77E4570004CF6A133CC10B1') { throw 'Inno Setup hash mismatch' }
@@ -46,6 +43,7 @@ jobs:
           if ($p.ExitCode -ne 0) { throw 'Inno Setup installation failed' }
           "ANANKE_BUILD=$stage" >> $env:GITHUB_ENV
           "ANANKE_ISCC=$innoDir\ISCC.exe" >> $env:GITHUB_ENV
+          "ANANKE_TEST_WRAPPER=$wrapper" >> $env:GITHUB_ENV
       - name: Build and test
         shell: pwsh
         run: |
@@ -64,8 +62,6 @@ jobs:
       - name: Smoke test installer on fresh Windows runner
         shell: pwsh
         run: |
-          # Tests used a temporary source copy. Let Setup create its own now.
-          Move-Item -LiteralPath 'C:\bin\WinSW-x64.exe' -Destination "$env:ANANKE_BUILD\test-source-WinSW-x64.exe"
           $installer = Get-Item "$env:ANANKE_BUILD\release\Ananke-Setup-*-win-x64.exe"
           .\packaging\Test-Installer.ps1 -Installer $installer.FullName
       - uses: actions/upload-artifact@v4

@@ -30,6 +30,7 @@ try
     builder.Services.AddLogging();
     var app = builder.Build();
     var store = new Store(Store.Folder, Store.Source);
+    store.Initialize();
     var control = new Ananke.Control(store);
     string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     var assets = new Dictionary<string, string>();

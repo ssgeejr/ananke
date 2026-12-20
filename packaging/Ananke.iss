@@ -17,7 +17,7 @@ AppName=Ananke
 AppVersion={#AppVersion}
 AppPublisher=814north
 AppPublisherURL=https://github.com/ssgeejr/ananke
-DefaultDirName=C:\dev\ai\ananke
+DefaultDirName={%USERPROFILE}\AppData\Ananke
 DisableDirPage=yes
 UsePreviousAppDir=no
 DefaultGroupName=Ananke
@@ -38,13 +38,14 @@ SolidCompression=yes
 WizardStyle=modern
 
 [Dirs]
-Name: "C:\bin"; Flags: uninsneveruninstall
-Name: "C:\dev\ai\models"; Flags: uninsneveruninstall
 Name: "{app}"; Flags: uninsneveruninstall
+Name: "{%USERPROFILE}\config\ananke"; Flags: uninsneveruninstall
+Name: "{%USERPROFILE}\config\ananke\models"; Flags: uninsneveruninstall
 
 [Files]
 Source: "{#PublishDir}\Ananke.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#DependencyDir}\WinSW-x64.exe"; DestDir: "C:\bin"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "{#DependencyDir}\WinSW-x64.exe"; DestDir: "{app}"; Flags: onlyifdoesntexist
+Source: "config.toml"; DestDir: "{%USERPROFILE}\config\ananke"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "{#DependencyDir}\WinSW-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "Ananke-LICENSE.txt"; Flags: ignoreversion
 
@@ -62,22 +63,22 @@ var
   ExistingExe: String;
 begin
   Result := '';
-  if CompareText(WizardDirValue, 'C:\dev\ai\ananke') <> 0 then
+  if CompareText(WizardDirValue, ExpandConstant('{%USERPROFILE}\AppData\Ananke')) <> 0 then
   begin
-    Result := 'Ananke uses C:\dev\ai\ananke for service configurations. Remove the custom installation directory option.';
+    Result := 'Ananke uses your profile AppData\Ananke directory. Remove the custom installation directory option.';
     exit;
   end;
-  if FileExists('C:\bin\WinSW-x64.exe') then
-    if CompareText(GetSHA256OfFile('C:\bin\WinSW-x64.exe'),
+  if FileExists(ExpandConstant('{app}\WinSW-x64.exe')) then
+    if CompareText(GetSHA256OfFile(ExpandConstant('{app}\WinSW-x64.exe')),
       '05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da') <> 0 then
     begin
-      Result := 'A different WinSW executable already exists in C:\bin. Setup preserves it. Resolve the version conflict before retrying.';
+      Result := 'A different WinSW executable already exists in Ananke. Resolve the version conflict before retrying.';
       exit;
     end;
   ExistingExe := ExpandConstant('{app}\Ananke.exe');
   if FileExists(ExistingExe) then
   begin
-    BackupDir := ExpandConstant('{app}\backups\controller-') +
+    BackupDir := ExpandConstant('{%USERPROFILE}\config\ananke\backups\controller-') +
       GetDateTimeString('yyyymmdd-hhnnss', '-', ':');
     if not ForceDirectories(BackupDir) then
       Result := 'Could not create a controller backup directory.'

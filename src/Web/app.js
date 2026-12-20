@@ -134,15 +134,20 @@ function rows(){
 function settings(){
  const s=state.settings;
  main.innerHTML=`<div class="toolbar"><h1>Settings</h1></div>
- <section class="box panel"><h2>Configuration folder</h2><p>This is the only folder Ananke reads for WinSW service definitions.</p>${copyLine('Local folder',state.folder)}</section>
+ <section class="box panel"><h2>Configuration folder</h2><p>This is the only folder Ananke reads for WinSW service definitions.</p>${copyLine('Model service folder',state.folder)}${copyLine('Settings file',state.configFile)}</section>
  <section class="box panel"><h2>New model defaults</h2><p>Optional. These values apply when you create a profile. Existing services stay unchanged.</p>
- <form id="settings" class="grid">${input('Starting folder for the file picker','modelFolder',s.modelFolder,'placeholder="Choose when browsing"','wide')}
- <div class="wide stack"><h3>Predefined engine paths</h3><small>Choose Manual in the model form to override these paths for one profile.</small>
- ${Object.entries(state.presets).map(([name,paths])=>`<div class="stack"><b>${esc(name)}</b>${copyLine('Executable',paths.executable)}${copyLine('Working directory',paths.workingDirectory)}</div>`).join('')}</div>
+ <form id="settings" class="grid">${pathInput('Starting folder for the file picker','modelFolder',s.modelFolder,'directory')}
+ <div class="wide stack"><h3>Engine paths</h3><small>Choose your installed engine executables. Leave unused engines empty.</small>
+ ${Object.entries(state.presets).map(([name,paths],i)=>`<div class="stack"><b>${esc(name)}</b>${pathInput('Executable','engineExe'+i,paths.executable,['gufo','gemma','llama'][i])}${pathInput('Working directory','engineDir'+i,paths.workingDirectory,'directory')}</div>`).join('')}</div>
  ${input('Gufo context length','gufoContext',s.gufoContext,'type="number" placeholder="Use standard template"')}
  ${input('llama.cpp context length','llamaContext',s.llamaContext,'type="number" placeholder="Use standard template"')}</form>
  <div class="between section"><small>Set the port and engine version in each profile.</small>${btn('Save defaults','saveSettings','primary')}</div></section>
  <section class="box panel between"><div><h3>Local controller</h3><small>Closing Ananke leaves model services running.</small></div>${btn('Shut down Ananke','shutdown','danger')}</section>`;
+ for(const [i] of Object.keys(state.presets).entries()){
+  const f=$('#settings').elements, exe=f['engineExe'+i], dir=f['engineDir'+i];
+  let previous=exe.value;
+  exe.oninput=()=>{if(!dir.value||dir.value===parentFolder(previous))dir.value=parentFolder(exe.value);previous=exe.value};
+ }
 }
 function render(){
  page=location.hash.slice(1);if(!['library','settings'].includes(page))page='running';
@@ -171,7 +176,7 @@ function bindEnginePaths(el,p){
  const preset=state.presets[p.engine];
  const directory=p.workingDirectory??parentFolder(p.executable||'');
  const custom=p.executable&&(p.executable!==preset.executable||directory!==preset.workingDirectory);
- el.pathMode.value=p.pathMode??(custom?'manual':'default');
+ el.pathMode.value=custom||!preset.executable?'manual':p.pathMode??'default';
  let manual={executable:p.executable||preset.executable,workingDirectory:directory||preset.workingDirectory};
  function showPaths(){
   const editable=el.pathMode.value==='manual';
@@ -205,9 +210,10 @@ function editor(p={},entry=null,notice=''){
  <form id="editor" class="grid">
  ${input('Model Name','name',p.name,entry?'readonly':'maxlength="100" placeholder="Name for the service files"','wide')}
  ${select('Define Engine','engine',[['','Choose an engine'],['Gufo','GUFO'],['Gufo (Gemma-4)','GUFO (Gemma-4)'],['llama.cpp','LLAMA.CPP']],p.engine)}
- ${gufo||llama?select('Engine paths','pathMode',[['default','Default'],['manual','Manual']]):''}
- ${gufo||llama?pathInput(gufo?'Gufo executable':'llama.cpp executable','executable','',gufo?'gufo':'llama')+
- pathInput('Working directory','workingDirectory','','directory'):''}
+ ${gufo||llama?select('Engine paths','pathMode',state.presets[p.engine].executable?[['default','Saved defaults'],['manual','Manual']]:[['manual','Choose paths']]):''}
+ ${gufo||llama?pathInput(gufo?'Gufo executable':'llama.cpp executable','executable','',p.engine==='Gufo (Gemma-4)'?'gemma':gufo?'gufo':'llama')+
+ pathInput('Working directory','workingDirectory','','directory')+
+ `<label class="wide row"><input type="checkbox" name="rememberEngine" ${!state.presets[p.engine].executable?'checked':''}>Remember these engine paths for new models</label>`:''}
  ${select('Configuration Template','template',[['','Standard'],...options.map(([v,t])=>['copy/'+v,'Copy from '+t]),['import','Import settings…']],'',gufo||llama?'wide':'')}
  <input type="file" accept=".xml,.json" id="file" hidden>
  ${gufo||llama?`
@@ -216,7 +222,7 @@ function editor(p={},entry=null,notice=''){
  ${input('Profile name','label',p.label??'Default') }${input('Served model ID','alias',p.alias??p.name)}
  ${numeric('Endpoint port','port','',1)}${select('Thinking','think',['auto','on','off'],p.think)}
  ${numeric('Context length (tokens)','context',32768,128)}${numeric('Sessions','sessions',1,1)}
- <small class="wide">8080 is reserved for Gufo and 8081 for Qwen3.5 4B on llama.cpp. Use a free port for other llama.cpp models.</small>
+ <small class="wide">Choose an available port. Port 8090 belongs to Ananke.</small>
  <details class="wide"><summary>Advanced configuration</summary><div class="grid">
  ${input('Runtime version label (optional)','version',p.version)}${select('Bind address','host',[['127.0.0.1','127.0.0.1 · Local only'],['0.0.0.0','0.0.0.0 · All interfaces']],p.host)}
  ${pathInput('Vision projector (optional)','projector',p.projector,'companion')}
@@ -239,7 +245,7 @@ function editor(p={},entry=null,notice=''){
  el.engine.onchange=()=>{
   const g=['Gufo','Gufo (Gemma-4)'].includes(el.engine.value),s=state.settings;
   editor({name:el.name.value,engine:el.engine.value,model:el.model?.value,label:el.label?.value,alias:el.alias?.value||el.name.value,
-   pathMode:'default',context:g?s.gufoContext:s.llamaContext},entry);
+   pathMode:'default',context:g?s.gufoContext:s.llamaContext,port:el.port?.value?Number(el.port.value):g?8080:8081},entry);
  };
  const inherit=(q,message)=>{
   const name=el.name.value||(!entry?q.name:'');
@@ -272,9 +278,9 @@ function editor(p={},entry=null,notice=''){
 function change(){
  const f=$('#editor');
  for(const i of f.querySelectorAll('input:invalid')){if(i.closest('details'))i.closest('details').open=true;i.reportValidity();throw Error('Review the highlighted field.')}
- const p=values(f);delete p.template;
+ const p=values(f),rememberEngine=p.rememberEngine;delete p.template;delete p.rememberEngine;
  if(!p.port)throw Error('Enter the endpoint port.');
- return {profile:p,revision:current?.revision,preview:latestPreview};
+ return {profile:p,revision:current?.revision,preview:latestPreview,rememberEngine};
 }
 async function review(xml){
  const c=change();lock(true);
@@ -328,7 +334,7 @@ async function operation(action,i,previous=null){
  ${select('Before interruption','activity',[['idle','Proceed only if idle'],['wait','Wait up to 2 minutes for idle'],['force','Proceed even if busy or unknown']])}`:''}
  ${load||reinstall?`<div id="loadCheck" class="stack" ${reinstall?'hidden':''}><div class="note" id="vram">${esc(vram(state.memory))}</div>
  <label class="row"><input type="checkbox" id="over">Allow loading if weights exceed free VRAM</label></div>`:''}
- <small>Windows may request administrator approval for each service change.</small>`,title,async()=>{
+ <small>Windows may request administrator approval for each service change. Installation grants LocalService access to the service files, engine, weights, logs and cache as needed for automatic startup.</small>`,title,async()=>{
   const mode=$('[name=activity]')?.value;
   const op={target:target(e),previous:previous?target(previous.entry):null,action,wait:mode==='wait',override:mode==='force',startAfter:!!$('#startAfter')?.checked,allowMemory:!!$('#over')?.checked};
   const message=$('#err');message.textContent='Checking service…';
@@ -351,7 +357,7 @@ async function operation(action,i,previous=null){
 function openPicker(button,key){
  const [name,kind]=key.split('|');
  const form=button.form,field=form.elements[name];
- const title={model:'Choose model weights',companion:'Choose a companion file',directory:'Choose working directory',gufo:'Choose gufo.exe',llama:'Choose llama-server.exe'}[kind];
+ const title={model:'Choose model weights',companion:'Choose a companion file',directory:'Choose folder',gufo:'Choose gufo.exe',gemma:'Choose gufo.exe (Gemma-4)',llama:'Choose llama-server.exe'}[kind];
  const picker=document.createElement('dialog');
  picker.className='picker';
  picker.setAttribute('aria-labelledby','picker-title');
@@ -439,7 +445,11 @@ async function act(action,key,b){
  if(action==='refresh'){await refresh();toast('Configuration folder refreshed');return}
  if(action==='copy'){await navigator.clipboard.writeText(key);b.textContent='✓';setTimeout(()=>b.innerHTML=icon('copy'),1200);return}
  if(action==='add'){editor();return}
- if(action==='saveSettings'){await api('settings',values($('#settings')));await refresh();toast('Defaults saved');return}
+ if(action==='saveSettings'){
+  const v=values($('#settings')),engines={};
+  Object.keys(state.presets).forEach((name,i)=>engines[name]={executable:v['engineExe'+i],workingDirectory:v['engineDir'+i]});
+  await api('settings',{modelFolder:v.modelFolder,gufoContext:v.gufoContext,llamaContext:v.llamaContext,engines});await refresh();toast('Defaults saved');return
+ }
  if(action==='browse'){openPicker(b,key);return}
  if(action==='details'){details(key);return}
  if(action==='delete'){

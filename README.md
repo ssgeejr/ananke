@@ -5,10 +5,10 @@ Ananke is a local Windows controller for configuring and managing AI model servi
 ## Quick start
 
 1. Open the [latest Windows release](https://github.com/ssgeejr/ananke/releases/latest) and download `Ananke-Setup-<version>-win-x64.exe` and its `.sha256` checksum. The installer supports Windows 10 (version 2004 or newer) and Windows 11 on x64. It includes the .NET runtime and WinSW, so no separate .NET installation is needed.
-2. Verify the downloaded installer with PowerShell's `Get-FileHash` and compare the result to the published checksum. The installer is unsigned. Run it under your regular Windows account with access to `C:\dev\ai` and `C:\bin`.
+2. Verify the downloaded installer with PowerShell's `Get-FileHash` and compare the result to the published checksum. The installer is unsigned. Run it under your regular Windows account.
 3. Open **Ananke** from the Start menu or desktop. A fresh installation opens an empty library at [the local dashboard](http://127.0.0.1:8090/).
 4. Download a suitable Windows inference engine from [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) or [Gufo releases](https://github.com/gufo-org/gufo/releases). Extract the engine and obtain the GGUF model you want to run.
-5. Select **Add new model**, enter a name, choose the engine and browse to the GGUF. If your engine is installed outside the default paths below, choose **Manual** and enter its executable and working directory. Pick an available port (for example, 8080 for Gufo or 8082 for a new llama.cpp model).
+5. Select **Add new model**, enter a name, choose the engine and browse to its executable and GGUF. The executable's parent directory is suggested as the working directory. Select **Remember these engine paths for new models** to reuse the paths. Pick an available port.
 6. Review and save the configuration. In **Manage**, select **Install**, approve the Windows service elevation prompt, then select **Start**. When the service reports Ready, copy its API address and served model ID into your client.
 
 To upgrade, close the Ananke controller from Settings and run the newer installer. Existing model services can continue running. Setup backs up the previous controller and preserves model configurations, wrappers and weights. Removing Ananke via Windows Installed apps also preserves these files. Manage service uninstallations from Ananke before removing the controller if you want them removed.
@@ -18,9 +18,9 @@ To upgrade, close the Ananke controller from Settings and run the newer installe
 The executable remains a desktop application. In PowerShell, pipe command output to the terminal so it waits for the GUI executable to finish.
 
 ```powershell
-& 'C:\dev\ai\ananke\Ananke.exe' --version | Out-Host
-& 'C:\dev\ai\ananke\Ananke.exe' --help | Out-Host
-& 'C:\dev\ai\ananke\Ananke.exe' --status | Out-Host
+& "$env:USERPROFILE\AppData\Ananke\Ananke.exe" --version | Out-Host
+& "$env:USERPROFILE\AppData\Ananke\Ananke.exe" --help | Out-Host
+& "$env:USERPROFILE\AppData\Ananke\Ananke.exe" --status | Out-Host
 ```
 
 `--status` reports the currently configured model services and management port without changing their state. `--no-browser` runs the local controller without opening a browser. Launching without arguments opens the dashboard.
@@ -78,33 +78,43 @@ In **Running**, select **Install** if needed, then **Start**. Ananke sends the r
 
 ## Empty first launch
 
-**The only configuration folder is `C:\dev\ai\ananke`.** Startup and Refresh read top-level WinSW XML files and check for matching executables. With only the controller executable present, there are no configured models, services or endpoints. Engine installations, GGUF files, old JSON drafts, nested backups, loose executables and Windows registrations never populate the inventory.
+Installation creates the following per-user locations.
+
+| Purpose | Path |
+| --- | --- |
+| Application and bundled WinSW | `%USERPROFILE%\AppData\Ananke` |
+| Application and engine settings | `%USERPROFILE%\config\ananke\config.toml` |
+| Model service EXE/XML pairs | `%USERPROFILE%\config\ananke\models` |
+
+Startup and Refresh read the top-level WinSW XML files in the models folder and check for matching executables. A fresh installation has an empty library. It does not discover model weights or existing Windows service registrations automatically.
 
 - **Running** shows every configuration, including stopped and uninstalled pairs. Ananke checks listener ownership, readiness and served ID for managed services. **Manage** opens configuration and service controls.
 - **Library** contains the configurations in this folder. External or modified XML is read-only. Review it before cloning settings into a new definition.
-- **Settings** shows both built-in engine paths. You can explicitly save the optional file picker location and context defaults to `settings.json`. The picker location only controls where the file dialog opens.
+- **Settings** stores the file picker location, context defaults and paths for each engine in `config.toml`. The picker location only controls where the file dialog opens.
+
+Existing pre-1.2 installations use a different configuration directory. Setup preserves those files and service registrations. To migrate a service, uninstall it using the previous controller, then import or recreate its configuration in the new controller. Review all arguments before installing again.
 
 ## Engine paths
 
-Choosing an engine selects **Default** and fills in the two paths WinSW uses in the service XML. Selecting a path never launches the engine.
+Choose one of the supported engines. Each has its own configurable executable and working directory.
 
-| Engine | Executable | Working directory |
-| --- | --- | --- |
-| Gufo | `C:\dev\ai\gufo\gufo.exe` | `C:\dev\ai\gufo` |
-| Gufo (Gemma-4) | `C:\dev\ai\gufo-0.37.0-gemma4\bin\gufo.exe` | `C:\dev\ai\gufo-0.37.0-gemma4\bin` |
-| llama.cpp | `C:\dev\ai\llama.cpp\build\bin\Release\llama-server.exe` | `C:\dev\ai\llama.cpp\build\bin\Release` |
+| Engine | Executable |
+| --- | --- |
+| Gufo | `gufo.exe` |
+| Gufo (Gemma-4) | `gufo.exe` from the Gemma-4 build |
+| llama.cpp | `llama-server.exe` |
 
-Choose **Manual** under **Engine paths** to browse for a different build or enter a separate working directory. Switching back to **Default** restores the pair above. Changing engines also resets both paths. The XML preview shows the values used for launch.
+On the first model, browse for the selected engine. Its paths can be saved as defaults for new models in the model form or Settings. Choose **Manual** to override them for one profile. Existing saved service definitions retain their own paths when defaults change. The XML preview shows the values used for launch.
 
 ## Create a service
 
-**Browse** beside **Find Model** opens a local file picker in the form. It starts at `C:\dev\ai\models`, the starting folder saved in Settings, or the current file’s folder if one is already selected. Open folders, use **Up**, or enter a folder path and press **Go**. Filtering applies to the current folder. Choose any part of a split model to check its full set. The picker reads one folder at a time and never adds files to the library. **Cancel** returns to the form without changing the selection.
+**Browse** beside **Find Model** opens a local file picker in the form. It starts at your user profile, the starting folder saved in Settings, or the current file’s folder if one is already selected. Open folders, use **Up**, or enter a folder path and press **Go**. Filtering applies to the current folder. Choose any part of a split model to check its full set. The picker reads one folder at a time and never adds files to the library. **Cancel** returns to the form without changing the selection.
 
 1. Choose **Add new model**, give it a unique filename, choose an engine and select a GGUF file. Ananke checks the named parts of a split model. Weights and companion files stay in place.
-2. Review the served ID, port and launch options. Port 8080 is reserved for Gufo and 8081 for Qwen3.5 4B on llama.cpp. Other llama.cpp models need a free port. The model API defaults to loopback. Selecting all interfaces changes the exposure of that model API.
+2. Review the served ID, port and launch options. Any free port from 1 to 65535 is permitted except 8090, which belongs to Ananke. The model API defaults to loopback. Selecting all interfaces changes the exposure of that model API.
 3. **Run checks** examines files, naming, options, port use and memory. Static checks cannot establish whether a model fits in memory or works with a particular engine build.
-4. **Preview XML** optionally shows the proposed definition. **Save model** copies [WinSW](https://github.com/winsw/winsw/releases/tag/v2.12.0) from `C:\bin\WinSW-x64.exe` to `<model name>.exe` and writes `<model name>.xml` beside it. The XML includes editable settings in a comment. No model JSON file is needed.
-5. In Ananke, **Install** registers the named wrapper with Automatic startup and leaves it stopped. Select **Start** to load the model now. Avoid installing multiple automatic services on the same port. Windows may prompt for elevation for each service action. The [LocalService account](https://github.com/winsw/winsw/blob/v2.12.0/doc/xmlConfigFile.md#localservice-account) needs read access to the engine and weights and write access to logs and cache. Ananke does not change firewall rules or file permissions.
+4. **Preview XML** optionally shows the proposed definition. **Save model** copies the bundled [WinSW](https://github.com/winsw/winsw/releases/tag/v2.12.0) from the application directory to `<model name>.exe` in the models folder and writes `<model name>.xml` beside it. The XML contains the complete service configuration.
+5. In Ananke, **Install** registers the named wrapper with Automatic startup and leaves it stopped. Select **Start** to load the model now. Avoid installing multiple automatic services on the same port. Windows may prompt for elevation for each service action. Ananke grants the [LocalService account](https://github.com/winsw/winsw/blob/v2.12.0/doc/xmlConfigFile.md#localservice-account) access to service files, selected engine files and weights, and write access to its log and cache directories as needed. If a protected engine directory requires additional permissions, an administrator must grant the required access. Ananke does not change firewall rules.
 
 Only use trusted executables and a trusted local Windows account. Inspect the entire configuration before approving elevation. Imported XML is parsed for recognized fields only. Unsupported flags and service hooks are discarded.
 
@@ -130,4 +140,4 @@ dotnet run --project tests --no-restore
 dotnet publish src -c Release --no-restore -o "$env:LOCALAPPDATA\AnankeBuild\publish"
 ```
 
-Deploy the published controller to `C:\dev\ai\ananke\Ananke.exe`. The integration checks use a temporary folder and a copy of the original WinSW binary for a read-only status check. They do not register or start model services. For user acceptance testing, verify model loading and switch recovery through Ananke.
+Use the installer to deploy the controller to `%USERPROFILE%\AppData\Ananke\Ananke.exe`. The local integration checks use a temporary folder and WinSW for a read-only status check. Set `ANANKE_TEST_WRAPPER` to a path to the verified WinSW 2.12.0 binary when testing before installation. The release workflow additionally exercises service registration and removal on an isolated Windows runner. For user acceptance testing, verify model loading and switch recovery through Ananke.

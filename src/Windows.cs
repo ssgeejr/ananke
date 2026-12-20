@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.ServiceProcess;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Microsoft.Win32;
 using static Ananke.Definition;
 
@@ -43,6 +45,54 @@ public static class Windows
     public static bool Matches(Store store, Entry e, Registration? r) =>
         r != null && r.Path.Equals(store.Wrapper(e.Name), StringComparison.OrdinalIgnoreCase)
         && r.Account.Equals(@"NT AUTHORITY\LocalService", StringComparison.OrdinalIgnoreCase);
+
+    // Service processes run as LocalService before an interactive user logs on.
+    // Grant access only to the selected inputs and the service's own output directories.
+    public static void PrepareServiceAccess(Store store, Entry e)
+    {
+        var profile = e.Deployed!;
+        var service = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
+        void Allow(FileSystemInfo item, FileSystemRights rights, bool inherit = false)
+        {
+            Require(item.Exists && !item.Attributes.HasFlag(FileAttributes.ReparsePoint),
+                "Choose the original file or directory for service access: " + item.FullName);
+            var flags = inherit ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit : InheritanceFlags.None;
+            var acl = item is DirectoryInfo directory ? (FileSystemSecurity)directory.GetAccessControl() : ((FileInfo)item).GetAccessControl();
+            var rules = acl.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>();
+            var allowed = rules.Any(rule => rule.AccessControlType == AccessControlType.Allow &&
+                (rule.IdentityReference.Equals(service) || rule.IdentityReference.Equals(new SecurityIdentifier(WellKnownSidType.WorldSid, null)) ||
+                 rule.IdentityReference.Equals(new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null)) ||
+                 rule.IdentityReference.Equals(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null))) &&
+                (rule.FileSystemRights & rights) == rights && (rule.InheritanceFlags & flags) == flags &&
+                !rule.PropagationFlags.HasFlag(PropagationFlags.InheritOnly));
+            if (allowed) return;
+            acl.AddAccessRule(new FileSystemAccessRule(service, rights, flags, PropagationFlags.None, AccessControlType.Allow));
+            try
+            {
+                if (item is DirectoryInfo d) d.SetAccessControl((DirectorySecurity)acl);
+                else ((FileInfo)item).SetAccessControl((FileSecurity)acl);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                throw new InvalidOperationException("LocalService requires access to " + item.FullName +
+                    ". Select an accessible location or grant the service account permission.");
+            }
+        }
+        const FileSystemRights read = FileSystemRights.ReadAndExecute;
+        Allow(new DirectoryInfo(store.Root), read, true);
+        Allow(new FileInfo(store.Wrapper(e.Name)), read);
+        Allow(new FileInfo(store.XmlPath(e.Name)), read);
+        foreach (var path in Inspect(profile.Model).Parts.Concat(new[] { profile.Projector, profile.Mtp }).Where(p => p != ""))
+            Allow(new FileInfo(path), FileSystemRights.Read);
+        var engineDir = new DirectoryInfo(Path.GetDirectoryName(profile.Executable)!);
+        Allow(engineDir, read);
+        Allow(new FileInfo(profile.Executable), read);
+        foreach (var library in engineDir.EnumerateFiles("*.dll")) Allow(library, read);
+        Allow(new DirectoryInfo(WorkDir(profile)), read);
+        Allow(Directory.CreateDirectory(store.LogFolder(e.Name)), FileSystemRights.Modify, true);
+        if (profile.DiskGiB > 0)
+            Allow(Directory.CreateDirectory(Path.Combine(store.Root, "cache", e.Name)), FileSystemRights.Modify, true);
+    }
 
     [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx([In, Out] long[] data);
     public static Memory Resources()

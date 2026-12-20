@@ -4,8 +4,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$appDir = 'C:\dev\ai\ananke'
-if (Test-Path -LiteralPath $appDir) {
+$appDir = Join-Path $env:USERPROFILE 'AppData\Ananke'
+$configDir = Join-Path $env:USERPROFILE 'config\ananke'
+$modelDir = Join-Path $configDir 'models'
+$config = Join-Path $configDir 'config.toml'
+$wrapper = Join-Path $appDir 'WinSW-x64.exe'
+if ((Test-Path -LiteralPath $appDir) -or (Test-Path -LiteralPath $configDir)) {
     throw 'Installer smoke test requires a fresh, disposable Windows machine.'
 }
 if (Get-NetTCPConnection -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue) {
@@ -17,9 +21,10 @@ if ($setup.ExitCode -ne 0) { throw "Setup exited with code $($setup.ExitCode)." 
 $exe = Join-Path $appDir 'Ananke.exe'
 $expectedWrapper = '05B82D46AD331CC16BDC00DE5C6332C1EF818DF8CEEFCD49C726553209B3A0DA'
 if (!(Test-Path -LiteralPath $exe)) { throw 'Controller missing after installation.' }
-if ((Get-FileHash 'C:\bin\WinSW-x64.exe').Hash -ne $expectedWrapper) {
+if ((Get-FileHash $wrapper).Hash -ne $expectedWrapper) {
     throw 'Installed WinSW does not match the pinned release.'
 }
+if (!(Test-Path -LiteralPath $config) -or !(Test-Path -LiteralPath $modelDir)) { throw 'Profile configuration missing.' }
 if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Ananke.lnk'))) {
     throw 'Desktop shortcut missing.'
 }
@@ -52,7 +57,51 @@ try {
     $headers = @{'X-Ananke' = $token; Origin = $url}
     $state = Invoke-RestMethod -Uri "$url/api/state" -Headers $headers -NoProxy
     if ($state.items.Count -ne 0) { throw 'Fresh installation contains unexpected model configurations.' }
+    if ($state.folder -ne $modelDir -or $state.configFile -ne $config) { throw 'Configuration locations are incorrect.' }
+    if ($state.presets.PSObject.Properties.Value | Where-Object { $_.executable -or $_.workingDirectory }) { throw 'Unexpected engine paths in fresh install.' }
     if ((Invoke-WebRequest -Uri "$url/app.js" -NoProxy).StatusCode -ne 200) { throw 'Embedded UI missing.' }
+    # Use a local executable and minimal GGUF header to exercise configuration without running inference.
+    $fixture = New-Item -ItemType Directory -Path (Join-Path $configDir 'fixture')
+    $engine = Join-Path $fixture.FullName 'llama-server.exe'
+    $weights = Join-Path $fixture.FullName 'test.gguf'
+    Copy-Item -LiteralPath $exe -Destination $engine
+    [IO.File]::WriteAllBytes($weights, [byte[]](71,71,85,70,3,0,0,0))
+    $profileName = 'InstallerTest-' + [guid]::NewGuid().ToString('N').Substring(0,10)
+    $profile = @{
+        name = $profileName; engine = 'llama.cpp'; pathMode = 'manual'
+        executable = $engine; workingDirectory = $fixture.FullName; model = $weights
+        alias = $profileName; port = 48661; label = 'Test'
+    }
+    $body = @{profile=$profile; rememberEngine=$true} | ConvertTo-Json -Depth 5
+    $saved = Invoke-RestMethod -Uri "$url/api/save" -Method Post -Headers $headers -ContentType 'application/json' -Body $body -NoProxy
+    if (!$saved.success) { throw 'Model configuration failed.' }
+    $pairExe = Join-Path $modelDir "$profileName.exe"
+    $pairXml = Join-Path $modelDir "$profileName.xml"
+    $xml = [xml](Get-Content -Raw -LiteralPath $pairXml)
+    if ((Get-FileHash $pairExe).Hash -ne $expectedWrapper -or $xml.service.executable -ne $engine -or $xml.service.startmode -ne 'Automatic') {
+        throw 'Service pair is incorrect.'
+    }
+    $state = Invoke-RestMethod -Uri "$url/api/state" -Headers $headers -NoProxy
+    if ($state.items.Count -ne 1 -or !$state.items[0].entry.managed -or $state.presets.'llama.cpp'.executable -ne $engine) {
+        throw 'Saved model or persisted engine defaults are unavailable.'
+    }
+    $target = @{name=$profileName; revision=$state.items[0].entry.revision}
+    # No LLM is launched. On a hosted Windows runner, verify registration and cleanup through Ananke.
+    $serviceId = $xml.service.id
+    try {
+        $install = @{action='install'; target=$target} | ConvertTo-Json -Depth 5
+        Invoke-RestMethod -Uri "$url/api/service" -Method Post -Headers $headers -ContentType 'application/json' -Body $install -NoProxy -TimeoutSec 150 | Out-Null
+        $service = Get-CimInstance Win32_Service -Filter "Name='$serviceId'"
+        if (!$service -or $service.StartMode -ne 'Auto' -or $service.State -ne 'Stopped' -or $service.StartName -ne 'NT AUTHORITY\LocalService') {
+            throw 'Automatic service registration is incorrect.'
+        }
+    } finally {
+        if (Get-Service -Name $serviceId -ErrorAction SilentlyContinue) {
+            $uninstall = @{action='uninstall'; target=$target} | ConvertTo-Json -Depth 5
+            Invoke-RestMethod -Uri "$url/api/service" -Method Post -Headers $headers -ContentType 'application/json' -Body $uninstall -NoProxy -TimeoutSec 150 | Out-Null
+        }
+    }
+    if (Get-Service -Name $serviceId -ErrorAction SilentlyContinue) { throw 'Test service was not uninstalled.' }
     $result = Invoke-RestMethod -Uri "$url/api/shutdown" -Method Post -Headers $headers -ContentType 'application/json' -Body '{}' -NoProxy
     if (!$result.success -or !$controller.WaitForExit(30000)) { throw 'Controller shutdown failed.' }
 } finally {
@@ -60,11 +109,12 @@ try {
 }
 
 # Use a disposable marker pair to confirm controller removal preserves user data.
-$markerExe = Join-Path $appDir 'UserModel.exe'
-$markerXml = Join-Path $appDir 'UserModel.xml'
-Copy-Item -LiteralPath 'C:\bin\WinSW-x64.exe' -Destination $markerExe
+$markerExe = Join-Path $modelDir 'UserModel.exe'
+$markerXml = Join-Path $modelDir 'UserModel.xml'
+Copy-Item -LiteralPath $wrapper -Destination $markerExe
 Set-Content -LiteralPath $markerXml -Value '<service><id>UserModel</id></service>'
 $markerHash = (Get-FileHash -LiteralPath $markerXml).Hash
+$configHash = (Get-FileHash -LiteralPath $config).Hash
 $uninstaller = Get-ChildItem -LiteralPath $appDir -Filter 'unins*.exe' -File | Select-Object -First 1
 if (!$uninstaller) { throw 'Setup uninstaller missing.' }
 $process = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
@@ -72,5 +122,5 @@ if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $exe)) { throw 'Uninstal
 if (!(Test-Path -LiteralPath $markerExe) -or (Get-FileHash -LiteralPath $markerXml).Hash -ne $markerHash) {
     throw 'Uninstall removed or modified model service files.'
 }
-if ((Get-FileHash 'C:\bin\WinSW-x64.exe').Hash -ne $expectedWrapper) { throw 'WinSW was altered during uninstall.' }
+if ((Get-FileHash -LiteralPath $markerExe).Hash -ne $expectedWrapper -or (Get-FileHash -LiteralPath $config).Hash -ne $configHash) { throw 'User configuration was altered during uninstall.' }
 'PASS: setup, CLI, empty inventory, controller startup and uninstall preservation'
