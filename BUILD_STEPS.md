@@ -9,8 +9,8 @@ This guide is for developers maintaining Ananke on Windows. The reference AMD St
 | Source repository | Local checkout of Ananke |
 | Controller project | `src\Ananke.csproj` |
 | Tests | `tests\Ananke.Tests.csproj` |
-| Local .NET SDK | `%LOCALAPPDATA%\AnankeBuild\dotnet\dotnet.exe` |
-| Build staging and controller backups | `%LOCALAPPDATA%\AnankeBuild` |
+| Local .NET SDK | `AnankeBuild\dotnet\dotnet.exe` |
+| Build staging and controller backups | Repository-local `AnankeBuild\` (Git-ignored) |
 | Deployed controller | `%LOCALAPPDATA%\Ananke\Ananke.exe` |
 | Settings | `%USERPROFILE%\config\ananke\config.toml` |
 | Model service configurations and wrappers | `%USERPROFILE%\config\ananke\models` |
@@ -24,7 +24,7 @@ Run from the repository root using PowerShell. The server has a private SDK inst
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$dotnet = Join-Path $env:LOCALAPPDATA 'AnankeBuild\dotnet\dotnet.exe'
+$dotnet = Join-Path (Get-Location) 'AnankeBuild\dotnet\dotnet.exe'
 if (-not (Test-Path -LiteralPath $dotnet)) {
     $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
 }
@@ -52,10 +52,10 @@ The integration checks create isolated temporary configuration files and query t
 
 ## 3. Publish a release build
 
-Create a unique staging directory for each build. Keep published binaries, model weights and live service files outside the Git repository.
+Create a unique local staging directory under the Git-ignored `AnankeBuild` folder. Keep published binaries out of version control and retain model weights and live service files in their configured locations.
 
 ```powershell
-$stage = Join-Path $env:LOCALAPPDATA (
+$stage = Join-Path (Get-Location) (
     'AnankeBuild\release-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss-fff')
 )
 $publish = Join-Path $stage 'publish'

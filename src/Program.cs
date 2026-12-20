@@ -63,6 +63,9 @@ try
     app.MapGet("/", () => Results.Content(assets["index.html"], "text/html; charset=utf-8"));
     app.MapGet("/app.js", () => Results.Content(assets["app.js"], "text/javascript; charset=utf-8"));
     app.MapGet("/style.css", () => Results.Content(assets["style.css"], "text/css; charset=utf-8"));
+    app.MapGet("/ananke.ico", () => Results.File(
+        Assembly.GetExecutingAssembly().GetManifestResourceStream("Ananke.Assets.Ananke.ico")
+        ?? throw new FileNotFoundException("Ananke.ico"), "image/x-icon"));
     app.MapGet("/api/state", () => control.Snapshot());
     app.MapGet("/api/memory", () => Ananke.Windows.Resources());
     app.MapPost("/api/{action}", async (string action, JsonElement data) =>

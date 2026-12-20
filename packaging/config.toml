@@ -1,14 +1,2 @@
 # Ananke configuration. Set engine paths in Settings or when adding a model.
 model_folder = ""
-
-[engines.Gufo]
-executable = ""
-working_directory = ""
-
-[engines."Gufo (Gemma-4)"]
-executable = ""
-working_directory = ""
-
-[engines."llama.cpp"]
-executable = ""
-working_directory = ""

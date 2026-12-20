@@ -92,7 +92,7 @@ Startup and Refresh read the top-level WinSW XML files in the models folder and 
 
 - **Running** shows every configuration, including stopped and uninstalled pairs. Ananke checks listener ownership, readiness and served ID for managed services. **Manage** opens configuration and service controls.
 - **Library** contains the configurations in this folder. External or modified XML is read-only. Review it before cloning settings into a new definition.
-- **Settings** stores the file picker location, context defaults and paths for each engine in `config.toml`. The picker location only controls where the file dialog opens.
+- **Settings** reads saved engine configurations from `config.toml`. The engine list starts empty. Use **Add engine**, **Edit** or **Delete** to manage saved paths. The optional picker location and context settings are stored in the same file.
 
 Existing pre-1.2 installations use a different configuration directory. Setup preserves those files and service registrations. To migrate a service, uninstall it using the previous controller, then import or recreate its configuration in the new controller. Review all arguments before installing again.
 
@@ -139,7 +139,7 @@ These developer commands restore dependencies, run isolated tests and publish th
 ```powershell
 dotnet restore tests --source https://api.nuget.org/v3/index.json
 dotnet run --project tests --no-restore
-dotnet publish src -c Release --no-restore -o "$env:LOCALAPPDATA\AnankeBuild\publish"
+dotnet publish src -c Release --no-restore -o ".\AnankeBuild\publish"
 ```
 
 Use the installer to deploy the controller to `%LOCALAPPDATA%\Ananke\Ananke.exe`. The local integration checks use a temporary folder and WinSW for a read-only status check. Set `ANANKE_TEST_WRAPPER` to a path to the verified WinSW 2.12.0 binary when testing before installation. The release workflow additionally exercises service registration and removal on an isolated Windows runner. For user acceptance testing, verify model loading and switch recovery through Ananke.

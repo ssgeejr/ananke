@@ -105,9 +105,13 @@ try
     Check(state.GetProperty("presets").EnumerateObject().All(e => e.Value.GetProperty("executable").GetString() == ""), "Fresh defaults have no machine-specific paths");
     store.Initialize();
     Check(File.Exists(store.SettingsPath) && store.All().Count == 0, "Initializes TOML but no model profiles");
+    Check(store.Settings().Engines!.Count == 0 && !File.ReadAllText(store.SettingsPath).Contains("[engines"), "New installation contains no configured engines");
     store.SaveSettings(defaults);
     Check(File.ReadAllText(store.SettingsPath).Contains("[engines.") && store.Settings().Engines!["Gufo (Gemma-4)"] == defaults.Engines!["Gufo (Gemma-4)"], "TOML persists all engine defaults");
     Check(store.Settings().ModelFolder == tmp.FullName && store.Settings().GufoContext == 16384 && store.Settings().LlamaContext == 8192, "TOML round-trips settings");
+    store.SaveSettings(defaults with { Engines = new() { ["Gufo"] = defaults.Engines!["Gufo"] } });
+    Check(store.Settings().Engines!.Count == 1 && !File.ReadAllText(store.SettingsPath).Contains("llama.cpp"), "Deleting engine removes its TOML section");
+    store.SaveSettings(defaults);
     state = JsonSerializer.SerializeToElement(await control.Snapshot(), Json);
     foreach (var profile in new[] { p, gemma, llama })
     {

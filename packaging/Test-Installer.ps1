@@ -60,7 +60,12 @@ try {
     if ($state.items.Count -ne 0) { throw 'Fresh installation contains unexpected model configurations.' }
     if ($state.folder -ne $modelDir -or $state.configFile -ne $config) { throw 'Configuration locations are incorrect.' }
     if ($state.presets.PSObject.Properties.Value | Where-Object { $_.executable -or $_.workingDirectory }) { throw 'Unexpected engine paths in fresh install.' }
+    if ($state.settings.engines.PSObject.Properties.Count -gt 0) { throw 'Fresh install contains configured engine entries.' }
     if ((Invoke-WebRequest -Uri "$url/app.js" -NoProxy).StatusCode -ne 200) { throw 'Embedded UI missing.' }
+    $icon = Invoke-WebRequest -Uri "$url/ananke.ico" -NoProxy
+    $sourceIcon = Join-Path (Split-Path -Parent $PSScriptRoot) 'src\Assets\Ananke.ico'
+    $iconHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]$icon.Content))
+    if ($iconHash -ne (Get-FileHash -LiteralPath $sourceIcon).Hash) { throw 'UI icon differs from application icon.' }
     # Use a local executable and minimal GGUF header to exercise configuration without running inference.
     $fixture = New-Item -ItemType Directory -Path (Join-Path $configDir 'fixture')
     $engine = Join-Path $fixture.FullName 'llama-server.exe'

@@ -25,7 +25,8 @@ internal static class SettingsFile
             {
                 if (!entries.TryGetValue(name, out var entry)) continue;
                 if (entry is not TomlTable paths) throw new InvalidDataException($"Invalid engine table: {name}");
-                engines[name] = new(String(paths, "executable"), String(paths, "working_directory"));
+                var configured = new EnginePaths(String(paths, "executable"), String(paths, "working_directory"));
+                if (configured.Executable != "" || configured.WorkingDirectory != "") engines[name] = configured;
             }
         }
         return new(String(table, "model_folder"), Context("gufo_context"), Context("llama_context"), engines);
@@ -37,9 +38,12 @@ internal static class SettingsFile
         if (options.GufoContext is int gufo) table["gufo_context"] = (long)gufo;
         if (options.LlamaContext is int llama) table["llama_context"] = (long)llama;
         var engines = new TomlTable();
-        foreach (var (name, paths) in ConfiguredPaths(options))
+        foreach (var (name, paths) in options.Engines ?? [])
+        {
+            if (paths.Executable == "" && paths.WorkingDirectory == "") continue;
             engines[name] = new TomlTable { ["executable"] = paths.Executable, ["working_directory"] = paths.WorkingDirectory };
-        table["engines"] = engines;
+        }
+        if (engines.Count > 0) table["engines"] = engines;
         return "# Ananke configuration. Engine paths are absolute Windows paths.\n" + Toml.FromModel(table);
     }
 }

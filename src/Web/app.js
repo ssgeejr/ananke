@@ -133,21 +133,34 @@ function rows(){
 }
 function settings(){
  const s=state.settings;
+ const engines=Object.entries(s.engines||{});
+ const canAdd=Object.keys(state.presets).some(name=>!s.engines?.[name]);
  main.innerHTML=`<div class="toolbar"><h1>Settings</h1></div>
  <section class="box panel"><h2>Configuration folder</h2><p>This is the only folder Ananke reads for WinSW service definitions.</p>${copyLine('Model service folder',state.folder)}${copyLine('Settings file',state.configFile)}</section>
- <section class="box panel"><h2>New model defaults</h2><p>Optional. These values apply when you create a profile. Existing services stay unchanged.</p>
+ <section class="box panel"><div class="between"><h2>Engine configurations</h2>${btn('Add engine','addEngine','primary','add')}</div>
+ ${engines.length?engines.map(([name,paths])=>`<div class="line stack"><div class="between"><b>${esc(name)}</b><div class="row">${btn('Edit','editEngine','','',name)}${btn('Delete','deleteEngine','danger','',name)}</div></div>${copyLine('Executable',paths.executable)}${copyLine('Working directory',paths.workingDirectory)}</div>`).join(''):'<p>No engines configured. Select Add engine to configure your first engine.</p>'}
+ ${canAdd?'':'<small>All supported engine types are configured.</small>'}</section>
+ <section class="box panel"><h2>New model defaults</h2>
  <form id="settings" class="grid">${pathInput('Starting folder for the file picker','modelFolder',s.modelFolder,'directory')}
- <div class="wide stack"><h3>Engine paths</h3><small>Choose your installed engine executables. Leave unused engines empty.</small>
- ${Object.entries(state.presets).map(([name,paths],i)=>`<div class="stack"><b>${esc(name)}</b>${pathInput('Executable','engineExe'+i,paths.executable,['gufo','gemma','llama'][i])}${pathInput('Working directory','engineDir'+i,paths.workingDirectory,'directory')}</div>`).join('')}</div>
  ${input('Gufo context length','gufoContext',s.gufoContext,'type="number" placeholder="Use standard template"')}
  ${input('llama.cpp context length','llamaContext',s.llamaContext,'type="number" placeholder="Use standard template"')}</form>
  <div class="between section"><small>Set the port and engine version in each profile.</small>${btn('Save defaults','saveSettings','primary')}</div></section>
  <section class="box panel between"><div><h3>Local controller</h3><small>Closing Ananke leaves model services running.</small></div>${btn('Shut down Ananke','shutdown','danger')}</section>`;
- for(const [i] of Object.keys(state.presets).entries()){
-  const f=$('#settings').elements, exe=f['engineExe'+i], dir=f['engineDir'+i];
-  let previous=exe.value;
-  exe.oninput=()=>{if(!dir.value||dir.value===parentFolder(previous))dir.value=parentFolder(exe.value);previous=exe.value};
- }
+}
+function engineEditor(name='',adding=true){
+ const choices=Object.keys(state.presets).filter(n=>adding?!state.settings.engines?.[n]:n===name);
+ name=name||choices[0];if(!name){toast('All supported engine types are configured. Edit or delete an existing engine.');return}
+ const paths=state.settings.engines?.[name]||{};
+ const kind=name==='llama.cpp'?'llama':name==='Gufo (Gemma-4)'?'gemma':'gufo';
+ modal(adding?'Add engine':'Edit engine',`<form id="engineSettings" class="grid">
+ ${select('Engine','engine',choices,name,'wide')}
+ ${pathInput('Executable','executable',paths.executable,kind)}
+ ${pathInput('Working directory','workingDirectory',paths.workingDirectory,'directory')}
+ </form>`,btn('Cancel','close','start')+btn('Save engine','saveEngine','primary'),'engineSettings');
+ const f=$('#engineSettings').elements;
+ f.engine.onchange=()=>engineEditor(f.engine.value,adding);
+ let previous=f.executable.value;
+ f.executable.oninput=()=>{if(!f.workingDirectory.value||f.workingDirectory.value===parentFolder(previous))f.workingDirectory.value=parentFolder(f.executable.value);previous=f.executable.value};
 }
 function render(){
  page=location.hash.slice(1);if(!['library','settings'].includes(page))page='running';
@@ -213,7 +226,7 @@ function editor(p={},entry=null,notice=''){
  ${gufo||llama?select('Engine paths','pathMode',state.presets[p.engine].executable?[['default','Saved defaults'],['manual','Manual']]:[['manual','Choose paths']]):''}
  ${gufo||llama?pathInput(gufo?'Gufo executable':'llama.cpp executable','executable','',p.engine==='Gufo (Gemma-4)'?'gemma':gufo?'gufo':'llama')+
  pathInput('Working directory','workingDirectory','','directory')+
- `<label class="wide row"><input type="checkbox" name="rememberEngine" ${!state.presets[p.engine].executable?'checked':''}>Remember these engine paths for new models</label>`:''}
+ `<label class="wide row"><input type="checkbox" name="rememberEngine">Remember these engine paths for new models</label>`:''}
  ${select('Configuration Template','template',[['','Standard'],...options.map(([v,t])=>['copy/'+v,'Copy from '+t]),['import','Import settings…']],'',gufo||llama?'wide':'')}
  <input type="file" accept=".xml,.json" id="file" hidden>
  ${gufo||llama?`
@@ -446,9 +459,22 @@ async function act(action,key,b){
  if(action==='copy'){await navigator.clipboard.writeText(key);b.textContent='✓';setTimeout(()=>b.innerHTML=icon('copy'),1200);return}
  if(action==='add'){editor();return}
  if(action==='saveSettings'){
-  const v=values($('#settings')),engines={};
-  Object.keys(state.presets).forEach((name,i)=>engines[name]={executable:v['engineExe'+i],workingDirectory:v['engineDir'+i]});
+  const v=values($('#settings')),engines=state.settings.engines||{};
   await api('settings',{modelFolder:v.modelFolder,gufoContext:v.gufoContext,llamaContext:v.llamaContext,engines});await refresh();toast('Defaults saved');return
+ }
+ if(action==='addEngine'){engineEditor();return}
+ if(action==='editEngine'){engineEditor(key,false);return}
+ if(action==='saveEngine'){
+  const v=values($('#engineSettings'));
+  if(!v.executable.trim()||!v.workingDirectory.trim())throw Error('Choose an executable and working directory.');
+  const engines={...state.settings.engines,[v.engine]:{executable:v.executable,workingDirectory:v.workingDirectory}};
+  await api('settings',{...state.settings,engines});dialog.close();await refresh();toast('Engine saved');return
+ }
+ if(action==='deleteEngine'){
+  confirmAction('Delete engine configuration?',`<p>Remove the saved paths for <b>${esc(key)}</b>? Existing model services retain their own XML settings.</p>`,'Delete',async()=>{
+   const engines={...state.settings.engines};delete engines[key];
+   await api('settings',{...state.settings,engines});dialog.close();await refresh();toast('Engine configuration deleted');
+  },true);return
  }
  if(action==='browse'){openPicker(b,key);return}
  if(action==='details'){details(key);return}

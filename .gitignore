@@ -57,6 +57,7 @@ TestResult.xml
 nunit-*.xml
 
 # Local operator files and private research (publish only reviewed documentation).
+/AnankeBuild/
 /AGENTS.md
 /OLD_SERVICES.md
 /docs/reference/
