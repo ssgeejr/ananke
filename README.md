@@ -13,14 +13,16 @@ Ananke is a local Windows controller for configuring and managing AI model servi
 
 To upgrade, close the Ananke controller from Settings and run the newer installer. Existing model services can continue running. Setup backs up the previous controller and preserves model configurations, wrappers and weights. Removing Ananke via Windows Installed apps also preserves these files. Manage service uninstallations from Ananke before removing the controller if you want them removed.
 
+If upgrading from version 1.2.0, uninstall its controller through Windows Installed apps first, then install the current version. Your per-user TOML and model service pairs are retained.
+
 ### Command-line options
 
 The executable remains a desktop application. In PowerShell, pipe command output to the terminal so it waits for the GUI executable to finish.
 
 ```powershell
-& "$env:USERPROFILE\AppData\Ananke\Ananke.exe" --version | Out-Host
-& "$env:USERPROFILE\AppData\Ananke\Ananke.exe" --help | Out-Host
-& "$env:USERPROFILE\AppData\Ananke\Ananke.exe" --status | Out-Host
+& "$env:LOCALAPPDATA\Ananke\Ananke.exe" --version | Out-Host
+& "$env:LOCALAPPDATA\Ananke\Ananke.exe" --help | Out-Host
+& "$env:LOCALAPPDATA\Ananke\Ananke.exe" --status | Out-Host
 ```
 
 `--status` reports the currently configured model services and management port without changing their state. `--no-browser` runs the local controller without opening a browser. Launching without arguments opens the dashboard.
@@ -82,7 +84,7 @@ Installation creates the following per-user locations.
 
 | Purpose | Path |
 | --- | --- |
-| Application and bundled WinSW | `%USERPROFILE%\AppData\Ananke` |
+| Application and bundled WinSW | `%LOCALAPPDATA%\Ananke` |
 | Application and engine settings | `%USERPROFILE%\config\ananke\config.toml` |
 | Model service EXE/XML pairs | `%USERPROFILE%\config\ananke\models` |
 
@@ -140,4 +142,4 @@ dotnet run --project tests --no-restore
 dotnet publish src -c Release --no-restore -o "$env:LOCALAPPDATA\AnankeBuild\publish"
 ```
 
-Use the installer to deploy the controller to `%USERPROFILE%\AppData\Ananke\Ananke.exe`. The local integration checks use a temporary folder and WinSW for a read-only status check. Set `ANANKE_TEST_WRAPPER` to a path to the verified WinSW 2.12.0 binary when testing before installation. The release workflow additionally exercises service registration and removal on an isolated Windows runner. For user acceptance testing, verify model loading and switch recovery through Ananke.
+Use the installer to deploy the controller to `%LOCALAPPDATA%\Ananke\Ananke.exe`. The local integration checks use a temporary folder and WinSW for a read-only status check. Set `ANANKE_TEST_WRAPPER` to a path to the verified WinSW 2.12.0 binary when testing before installation. The release workflow additionally exercises service registration and removal on an isolated Windows runner. For user acceptance testing, verify model loading and switch recovery through Ananke.

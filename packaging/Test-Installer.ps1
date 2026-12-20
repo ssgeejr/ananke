@@ -4,7 +4,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$appDir = Join-Path $env:USERPROFILE 'AppData\Ananke'
+$appDir = Join-Path $env:LOCALAPPDATA 'Ananke'
 $configDir = Join-Path $env:USERPROFILE 'config\ananke'
 $modelDir = Join-Path $configDir 'models'
 $config = Join-Path $configDir 'config.toml'
@@ -21,6 +21,7 @@ if ($setup.ExitCode -ne 0) { throw "Setup exited with code $($setup.ExitCode)." 
 $exe = Join-Path $appDir 'Ananke.exe'
 $expectedWrapper = '05B82D46AD331CC16BDC00DE5C6332C1EF818DF8CEEFCD49C726553209B3A0DA'
 if (!(Test-Path -LiteralPath $exe)) { throw 'Controller missing after installation.' }
+if (Test-Path -LiteralPath (Join-Path $env:USERPROFILE 'AppData\Ananke\Ananke.exe')) { throw 'Controller was installed outside Local AppData.' }
 if ((Get-FileHash $wrapper).Hash -ne $expectedWrapper) {
     throw 'Installed WinSW does not match the pinned release.'
 }

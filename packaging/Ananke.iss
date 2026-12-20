@@ -17,7 +17,7 @@ AppName=Ananke
 AppVersion={#AppVersion}
 AppPublisher=814north
 AppPublisherURL=https://github.com/ssgeejr/ananke
-DefaultDirName={%USERPROFILE}\AppData\Ananke
+DefaultDirName={localappdata}\Ananke
 DisableDirPage=yes
 UsePreviousAppDir=no
 DefaultGroupName=Ananke
@@ -63,9 +63,9 @@ var
   ExistingExe: String;
 begin
   Result := '';
-  if CompareText(WizardDirValue, ExpandConstant('{%USERPROFILE}\AppData\Ananke')) <> 0 then
+  if CompareText(WizardDirValue, ExpandConstant('{localappdata}\Ananke')) <> 0 then
   begin
-    Result := 'Ananke uses your profile AppData\Ananke directory. Remove the custom installation directory option.';
+    Result := 'Ananke uses your Local AppData\Ananke directory. Remove the custom installation directory option.';
     exit;
   end;
   if FileExists(ExpandConstant('{app}\WinSW-x64.exe')) then

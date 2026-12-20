@@ -15,7 +15,7 @@ public record Options(string ModelFolder = "", int? GufoContext = null, int? Lla
 public class Store(string root, string original)
 {
     public static string UserHome => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    public static string AppFolder => Path.Combine(UserHome, "AppData", "Ananke");
+    public static string AppFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ananke");
     public static string ConfigFolder => Path.Combine(UserHome, "config", "ananke");
     public static string Folder => Path.Combine(ConfigFolder, "models");
     public static string Source => Path.Combine(AppFolder, "WinSW-x64.exe");

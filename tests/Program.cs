@@ -21,6 +21,8 @@ try
 {
     var wrapper = Environment.GetEnvironmentVariable("ANANKE_TEST_WRAPPER") ?? Store.Source;
     Check(File.Exists(wrapper), "WinSW fixture is available");
+    Check(Store.AppFolder == Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ananke") &&
+          Store.Source == Path.Combine(Store.AppFolder, "WinSW-x64.exe"), "Application and WinSW reside in Local AppData");
     var folder = Path.Combine(tmp.FullName, "empty");
     var store = new Store(folder, wrapper);
     var control = new Ananke.Control(store);

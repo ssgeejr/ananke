@@ -11,10 +11,10 @@ This guide is for developers maintaining Ananke on Windows. The reference AMD St
 | Tests | `tests\Ananke.Tests.csproj` |
 | Local .NET SDK | `%LOCALAPPDATA%\AnankeBuild\dotnet\dotnet.exe` |
 | Build staging and controller backups | `%LOCALAPPDATA%\AnankeBuild` |
-| Deployed controller | `%USERPROFILE%\AppData\Ananke\Ananke.exe` |
+| Deployed controller | `%LOCALAPPDATA%\Ananke\Ananke.exe` |
 | Settings | `%USERPROFILE%\config\ananke\config.toml` |
 | Model service configurations and wrappers | `%USERPROFILE%\config\ananke\models` |
-| Original WinSW executable | `%USERPROFILE%\AppData\Ananke\WinSW-x64.exe` |
+| Original WinSW executable | `%LOCALAPPDATA%\Ananke\WinSW-x64.exe` |
 
 Ananke is a self-contained Windows x64 .NET 10 application. Its HTML, CSS and JavaScript are embedded in the executable. Publishing bundles the .NET runtime and includes the Windows application icon.
 
@@ -75,7 +75,7 @@ Before deployment, check the Ananke dashboard for pending service actions and un
 Use the same PowerShell session from the previous steps.
 
 ```powershell
-$deploy = Join-Path $env:USERPROFILE 'AppData\Ananke\Ananke.exe'
+$deploy = Join-Path $env:LOCALAPPDATA 'Ananke\Ananke.exe'
 if (!(Test-Path -LiteralPath (Join-Path (Split-Path -Parent $deploy) 'WinSW-x64.exe'))) {
     throw 'Install Ananke first so the required WinSW source is present.'
 }
@@ -98,7 +98,7 @@ if ((Get-FileHash -LiteralPath $deploy).Hash -ne $expectedHash) {
 }
 ```
 
-Launch the controller using the Ananke desktop shortcut or open `%USERPROFILE%\AppData\Ananke\Ananke.exe` in File Explorer. For unattended developer work, launch with `--no-browser` if needed. Existing model service pairs, weights, and Windows service registrations remain independent of the controller deployment.
+Launch the controller using the Ananke desktop shortcut or open `%LOCALAPPDATA%\Ananke\Ananke.exe` in File Explorer. For unattended developer work, launch with `--no-browser` if needed. Existing model service pairs, weights, and Windows service registrations remain independent of the controller deployment.
 
 ## 5. Verify the running build
 
