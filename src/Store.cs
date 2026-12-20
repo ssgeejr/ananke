@@ -7,10 +7,11 @@ using static Ananke.Definition;
 namespace Ananke;
 
 public record Entry(string Name, Profile? Deployed, string Service, string Revision, bool Managed, string? Issue, bool Automatic);
-public record Change(Profile Profile, string? Revision, string? Preview, bool RememberEngine = false);
+public record Change(Profile Profile, string? Revision, string? Preview, bool RememberEngine = false, string? Description = null);
 public record Target(string Name, string Revision);
+public record DescriptionChange(Target Target, string Description);
 public record Options(string ModelFolder = "", int? GufoContext = null, int? LlamaContext = null,
-    Dictionary<string, EnginePaths>? Engines = null);
+    Dictionary<string, EnginePaths>? Engines = null, Dictionary<string, string>? Descriptions = null);
 
 public class Store(string root, string original)
 {
@@ -46,7 +47,23 @@ public class Store(string root, string original)
             CheckEnginePaths(engine, paths);
         }
         Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-        Write(SettingsPath, SettingsFile.Format(opt), true);
+        Write(SettingsPath, SettingsFile.Format(opt with { Descriptions = Settings().Descriptions }), true);
+    }
+
+    public void SaveDescription(DescriptionChange change)
+    {
+        Current(change.Target);
+        SetDescription(change.Target.Name, change.Description);
+    }
+    void SetDescription(string name, string description)
+    {
+        Require(description.Length <= 4000, "Description must be at most 4000 characters.");
+        var options = Settings();
+        var descriptions = new Dictionary<string, string>(options.Descriptions ?? [], StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(description)) descriptions.Remove(name);
+        else descriptions[name] = description.Trim();
+        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+        Write(SettingsPath, SettingsFile.Format(options with { Descriptions = descriptions }), true);
     }
 
     public static string Read(string path)
@@ -247,6 +264,7 @@ public class Store(string root, string original)
                 File.Move(source, destination);
                 moved.Add((source, destination));
             }
+            if (Settings().Descriptions?.ContainsKey(entry.Name) == true) SetDescription(entry.Name, "");
         }
         catch
         {
@@ -258,6 +276,7 @@ public class Store(string root, string original)
 
     public void Save(Change c)
     {
+        Require(c.Description == null || c.Description.Length <= 4000, "Description must be at most 4000 characters.");
         var (prior, xml, _) = Check(c);
         var p = ResolvePaths(c.Profile, Settings());
         Require(c.Preview == null || c.Preview == Hash(xml), "Preview changed. Review the current XML.");
@@ -278,10 +297,15 @@ public class Store(string root, string original)
         Directory.CreateDirectory(root);
         if (prior?.Deployed != null)
         {
-            if (prior.Revision == Hash(xml)) return;
+            if (prior.Revision == Hash(xml))
+            {
+                if (c.Description != null) SetDescription(p.Name, c.Description);
+                return;
+            }
             Backup(prior);
             if (registration != null && !File.Exists(InstalledHash(prior))) RecordInstallation(prior);
             Write(XmlPath(p.Name), xml, true);
+            if (c.Description != null) SetDescription(p.Name, c.Description);
         }
         else
         {
@@ -292,8 +316,14 @@ public class Store(string root, string original)
                 File.Copy(original, tmp);
                 Require(HashFile(tmp) == HashFile(original), "WinSW copy verification failed.");
                 File.Move(tmp, exe);
-                try { Write(XmlPath(p.Name), xml, false); }
-                catch { File.Delete(exe); throw; }
+                bool wroteXml = false;
+                try
+                {
+                    Write(XmlPath(p.Name), xml, false);
+                    wroteXml = true;
+                    if (c.Description != null) SetDescription(p.Name, c.Description);
+                }
+                catch { if (wroteXml) File.Delete(XmlPath(p.Name)); File.Delete(exe); throw; }
             }
             finally { File.Delete(tmp); }
         }

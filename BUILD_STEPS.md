@@ -108,6 +108,7 @@ Open [Ananke](http://127.0.0.1:8090/) in desktop Chrome or the user's regular br
 - Refresh the browser and verify the actual changed feature in the live UI.
 - Confirm the inventory reflects the contents of `%USERPROFILE%\config\ananke\models`.
 - Confirm that engine defaults persist in `%USERPROFILE%\config\ananke\config.toml` and are read when creating new models.
+- Confirm model descriptions persist in TOML and appear in Running, Library and Manage. Editing a description must preserve the service pair and registration.
 - Confirm any model service that was running before the controller update is still healthy.
 
 A basic controller check is available from PowerShell.

@@ -78,7 +78,7 @@ try {
         executable = $engine; workingDirectory = $fixture.FullName; model = $weights
         alias = $profileName; port = 48661; label = 'Test'
     }
-    $body = @{profile=$profile; rememberEngine=$true} | ConvertTo-Json -Depth 5
+    $body = @{profile=$profile; rememberEngine=$true; description='Model configuration smoke test'} | ConvertTo-Json -Depth 5
     $saved = Invoke-RestMethod -Uri "$url/api/save" -Method Post -Headers $headers -ContentType 'application/json' -Body $body -NoProxy
     if (!$saved.success) { throw 'Model configuration failed.' }
     $pairExe = Join-Path $modelDir "$profileName.exe"
@@ -92,6 +92,14 @@ try {
         throw 'Saved model or persisted engine defaults are unavailable.'
     }
     $target = @{name=$profileName; revision=$state.items[0].entry.revision}
+    if ($state.settings.descriptions.$profileName -ne 'Model configuration smoke test') { throw 'Saved description is missing.' }
+    $xmlHash = (Get-FileHash -LiteralPath $pairXml).Hash
+    $editDescription = @{target=$target; description='Updated model description'} | ConvertTo-Json -Depth 5
+    Invoke-RestMethod -Uri "$url/api/description" -Method Post -Headers $headers -ContentType 'application/json' -Body $editDescription -NoProxy | Out-Null
+    $state = Invoke-RestMethod -Uri "$url/api/state" -Headers $headers -NoProxy
+    if ($state.settings.descriptions.$profileName -ne 'Updated model description' -or (Get-FileHash -LiteralPath $pairXml).Hash -ne $xmlHash) {
+        throw 'Description-only edit failed or modified the XML.'
+    }
     # No LLM is launched. On a hosted Windows runner, verify registration and cleanup through Ananke.
     $serviceId = $xml.service.id
     try {

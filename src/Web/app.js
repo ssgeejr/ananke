@@ -103,7 +103,8 @@ function renderRunning(){
   return `<section class="box card"><div class="between"><div>
   <div class="row muted">${esc(p?.engine)} ${p?.port?'Port '+esc(p.port):''} ${pill(e.issue?'Incomplete':l.status)}
   ${i.reinstall?pill('Re-Install Required'):''}</div>
-  <h2>${esc(name)}</h2><p class="break">${esc(p?.label)}${l.actual?' · Serving '+esc(l.actual):''}</p></div>
+  <h2>${esc(name)}</h2><p class="break">${esc(p?.label)}${l.actual?' · Serving '+esc(l.actual):''}</p>
+  ${description(name)?`<p class="model-description">${esc(description(name))}</p>`:''}</div>
   <div class="row">${serviceActions(i)}</div></div>
   ${l.note||e.issue||inUse?`<div class="warning space">${esc(l.note||e.issue||'Port occupied. Start is unavailable.')}</div>`:''}
   <div class="between line"><span class="break">${p?esc(p.context.toLocaleString())+' context · '+esc(p.sessions)+' session'+(p.sessions===1?'':'s')+' · '+esc(p.model.split('\\').pop()):''}</span>
@@ -123,13 +124,14 @@ function renderLibrary(){
   controls.forEach((el,i)=>el.oninput=()=>{filters[i]=el.value;rows()});rows();
  }
 }
+const description=name=>state.settings.descriptions?.[name]||'';
 function rows(){
  const shown=state.items.filter(i=>{
   const p=profile(i)||{};
-  return [i.entry.name,p.alias,p.label,p.model].join(' ').toLowerCase().includes(filters[0].toLowerCase())&&(!filters[1]||filters[1]===p.engine)&&(!filters[2]||filters[2]===status(i));
+  return [i.entry.name,p.alias,p.label,p.model,description(i.entry.name)].join(' ').toLowerCase().includes(filters[0].toLowerCase())&&(!filters[1]||filters[1]===p.engine)&&(!filters[2]||filters[2]===status(i));
  });
  $('#rows').innerHTML=`<div class="box table"><div class="tabrow tablehead"><div>Model</div><div>Profile</div><div>Status</div><span></span></div>`+
- (shown.map(i=>{const e=i.entry,p=profile(i);return `<div class="tabrow"><div><b>${esc(e.name)}</b><small>${esc(p?.alias||'Review configuration')}</small></div><div>${esc(p?.label)}<small>${esc(p?.engine)} ${p?.port?' / '+esc(p.port):''}</small></div><div>${pill(status(i))}<small>${esc(i.live.status)}</small></div>${btn('Manage','details','','',e.name)}</div>`}).join('')||'<p class="panel">No matching profiles.</p>')+`</div><p class="space">${shown.length} of ${state.items.length} configurations</p>`;
+ (shown.map(i=>{const e=i.entry,p=profile(i);return `<div class="tabrow"><div><b>${esc(e.name)}</b><small>${esc(p?.alias||'Review configuration')}</small>${description(e.name)?`<small class="model-description">${esc(description(e.name))}</small>`:''}</div><div>${esc(p?.label)}<small>${esc(p?.engine)} ${p?.port?' / '+esc(p.port):''}</small></div><div>${pill(status(i))}<small>${esc(i.live.status)}</small></div>${btn('Manage','details','','',e.name)}</div>`}).join('')||'<p class="panel">No matching profiles.</p>')+`</div><p class="space">${shown.length} of ${state.items.length} configurations</p>`;
 }
 function settings(){
  const s=state.settings;
@@ -222,6 +224,7 @@ function editor(p={},entry=null,notice=''){
  const form=`${notice?'<div class="warning">'+esc(notice)+'</div>':''}
  <form id="editor" class="grid">
  ${input('Model Name','name',p.name,entry?'readonly':'maxlength="100" placeholder="Name for the service files"','wide')}
+ <label class="wide">Description (optional)<textarea name="description" maxlength="4000" rows="4" placeholder="Purpose, capabilities and notes">${esc(p.description??(entry?description(entry.name):''))}</textarea></label>
  ${select('Define Engine','engine',[['','Choose an engine'],['Gufo','GUFO'],['Gufo (Gemma-4)','GUFO (Gemma-4)'],['llama.cpp','LLAMA.CPP']],p.engine)}
  ${gufo||llama?select('Engine paths','pathMode',state.presets[p.engine].executable?[['default','Saved defaults'],['manual','Manual']]:[['manual','Choose paths']]):''}
  ${gufo||llama?pathInput(gufo?'Gufo executable':'llama.cpp executable','executable','',p.engine==='Gufo (Gemma-4)'?'gemma':gufo?'gufo':'llama')+
@@ -257,12 +260,12 @@ function editor(p={},entry=null,notice=''){
  f.oninput=()=>{latestPreview=null;$('#review').hidden=true;$('#err').textContent=''};
  el.engine.onchange=()=>{
   const g=['Gufo','Gufo (Gemma-4)'].includes(el.engine.value),s=state.settings;
-  editor({name:el.name.value,engine:el.engine.value,model:el.model?.value,label:el.label?.value,alias:el.alias?.value||el.name.value,
+  editor({name:el.name.value,description:el.description.value,engine:el.engine.value,model:el.model?.value,label:el.label?.value,alias:el.alias?.value||el.name.value,
    pathMode:'default',context:g?s.gufoContext:s.llamaContext,port:el.port?.value?Number(el.port.value):g?8080:8081},entry);
  };
  const inherit=(q,message)=>{
   const name=el.name.value||(!entry?q.name:'');
-  editor({...q,name,alias:el.alias?.value||name||q.alias,model:el.model?.value||q.model},entry,message);
+  editor({...q,name,description:el.description.value,alias:el.alias?.value||name||q.alias,model:el.model?.value||q.model},entry,message);
  };
  el.template.onchange=()=>{
   const id=el.template.value;el.template.value='';
@@ -291,9 +294,9 @@ function editor(p={},entry=null,notice=''){
 function change(){
  const f=$('#editor');
  for(const i of f.querySelectorAll('input:invalid')){if(i.closest('details'))i.closest('details').open=true;i.reportValidity();throw Error('Review the highlighted field.')}
- const p=values(f),rememberEngine=p.rememberEngine;delete p.template;delete p.rememberEngine;
+ const p=values(f),rememberEngine=p.rememberEngine,description=p.description;delete p.template;delete p.rememberEngine;delete p.description;
  if(!p.port)throw Error('Enter the endpoint port.');
- return {profile:p,revision:current?.revision,preview:latestPreview,rememberEngine};
+ return {profile:p,revision:current?.revision,preview:latestPreview,rememberEngine,description};
 }
 async function review(xml){
  const c=change();lock(true);
@@ -313,6 +316,7 @@ function details(name){
  const i=get(name),{entry:e,live:l}=i,p=e.deployed;
  const tools=e.managed?btn('Logs','logs','','',name)+btn('View XML','xml','','',name):'';
  modal(name,`<div class="between">${pill(l.status)}<span class="muted">${esc(e.service)}</span></div>
+ <section><div class="between"><h3>Description</h3>${btn('Edit description','editDescription','','',name)}</div><p class="model-description">${esc(description(name)||'No description added.')}</p></section>
  ${e.issue?'<div class="warning">'+esc(e.issue)+'</div>':''}
  <div class="row">${serviceActions(i)}</div>
  ${i.reinstall?'<div class="warning">Re-Install Required. Apply the current XML to the Windows service.</div>':''}
@@ -478,6 +482,12 @@ async function act(action,key,b){
  }
  if(action==='browse'){openPicker(b,key);return}
  if(action==='details'){details(key);return}
+ if(action==='editDescription'){
+  modal('Edit description',`<label>${esc(key)}<textarea id="descriptionText" maxlength="4000" rows="6">${esc(description(key))}</textarea></label>`,btn('Cancel','details','start','',key)+btn('Save description','saveDescription','primary','',key),'description');return
+ }
+ if(action==='saveDescription'){
+  await api('description',{target:target(item.entry),description:$('#descriptionText').value});await refresh();details(key);toast('Description saved');return
+ }
  if(action==='delete'){
   if(item.live.installed)throw Error('Uninstall this service before deleting its configuration.');
   confirmAction('Delete model configuration?',`<p>Remove <b>${esc(key)}</b> from Ananke? Its EXE and XML will be moved to backups. The GGUF weights and logs will remain on disk.</p>`,'Delete',async()=>{

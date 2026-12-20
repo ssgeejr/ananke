@@ -93,6 +93,7 @@ Startup and Refresh read the top-level WinSW XML files in the models folder and 
 - **Running** shows every configuration, including stopped and uninstalled pairs. Ananke checks listener ownership, readiness and served ID for managed services. **Manage** opens configuration and service controls.
 - **Library** contains the configurations in this folder. External or modified XML is read-only. Review it before cloning settings into a new definition.
 - **Settings** reads saved engine configurations from `config.toml`. The engine list starts empty. Use **Add engine**, **Edit** or **Delete** to manage saved paths. The optional picker location and context settings are stored in the same file.
+- Model descriptions are stored in `config.toml`, displayed in the Running, Library, and Manage views, and included in library search. Edit a description independently of the Windows service configuration.
 
 Existing pre-1.2 installations use a different configuration directory. Setup preserves those files and service registrations. To migrate a service, uninstall it using the previous controller, then import or recreate its configuration in the new controller. Review all arguments before installing again.
 

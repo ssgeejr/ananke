@@ -157,6 +157,11 @@ try
     store.Save(change);
     var e = store.All().Single();
     Check(Directory.GetFiles(folder).Length == 2 && e.Automatic && e.Managed && e.Deployed == p && e.Issue == null, "One save creates exactly the managed automatic pair");
+    store.SaveDescription(new(new(e.Name, e.Revision), "Security research\nhttps://example.com/model"));
+    Check(store.Settings().Descriptions![e.Name] == "Security research\nhttps://example.com/model" &&
+          store.All().Single().Revision == e.Revision, "Description persists in TOML without modifying service XML");
+    store.SaveSettings(defaults);
+    Check(store.Settings().Descriptions!.ContainsKey(e.Name), "Saving engine settings preserves descriptions");
     Ananke.Windows.PrepareServiceAccess(store, e);
     Check(Directory.Exists(store.LogFolder(e.Name)) &&
           File.Exists(store.Wrapper(e.Name)) && store.All().Single().Revision == e.Revision,
@@ -211,6 +216,7 @@ try
     File.WriteAllText(store.FileFor(e.Name, ".verified"), e.Revision);
     Reject(() => store.Delete(new(e.Name, "stale")), "Deletion rejects stale revision");
     store.Delete(new(e.Name, e.Revision));
+    Check(!store.Settings().Descriptions!.ContainsKey(e.Name), "Deleting a model removes its description");
     Check(store.All().Count == 0 && !File.Exists(store.Wrapper(e.Name)) &&
           !File.Exists(store.FileFor(e.Name, ".verified")), "Delete removes pair and verification stamp from inventory");
     var deleted = Directory.GetDirectories(Path.Combine(folder, "backups", e.Name), "deleted-*").Single();

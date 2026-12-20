@@ -29,7 +29,20 @@ internal static class SettingsFile
                 if (configured.Executable != "" || configured.WorkingDirectory != "") engines[name] = configured;
             }
         }
-        return new(String(table, "model_folder"), Context("gufo_context"), Context("llama_context"), engines);
+        var descriptions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (table.TryGetValue("models", out var modelValue))
+        {
+            if (modelValue is not TomlTable models) throw new InvalidDataException("Invalid models table.");
+            foreach (var (name, item) in models)
+            {
+                NameCheck(name);
+                if (item is not TomlTable metadata) throw new InvalidDataException($"Invalid model metadata: {name}");
+                var description = String(metadata, "description");
+                Require(description.Length <= 4000, "Description must be at most 4000 characters.");
+                if (!string.IsNullOrWhiteSpace(description)) descriptions[name] = description;
+            }
+        }
+        return new(String(table, "model_folder"), Context("gufo_context"), Context("llama_context"), engines, descriptions);
     }
 
     public static string Format(Options options)
@@ -44,6 +57,10 @@ internal static class SettingsFile
             engines[name] = new TomlTable { ["executable"] = paths.Executable, ["working_directory"] = paths.WorkingDirectory };
         }
         if (engines.Count > 0) table["engines"] = engines;
+        var models = new TomlTable();
+        foreach (var (name, description) in options.Descriptions ?? [])
+            models[name] = new TomlTable { ["description"] = description };
+        if (models.Count > 0) table["models"] = models;
         return "# Ananke configuration. Engine paths are absolute Windows paths.\n" + Toml.FromModel(table);
     }
 }

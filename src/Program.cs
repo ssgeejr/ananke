@@ -92,6 +92,7 @@ try
                 case "save": store.Save(Input<Change>()); break;
                 case "delete": store.Delete(Input<Target>()); break;
                 case "settings": store.SaveSettings(Input<Options>()); break;
+                case "description": store.SaveDescription(Input<DescriptionChange>()); break;
                 case "service": return Results.Ok(await control.Run(Input<Operation>()));
                 case "shutdown":
                     _ = Task.Run(async () => { await Task.Delay(500); app.Lifetime.StopApplication(); });
