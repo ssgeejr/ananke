@@ -2,6 +2,8 @@
 
 Ananke is an open-source Windows x64 application for configuring and managing local AI model services. It supports Gufo, Gufo (Gemma-4), and llama.cpp. The controller runs independently of the inference engines and stores service configurations locally.
 
+![Ananke Running dashboard with GPU memory monitoring and configured model services](ss00_main.png)
+
 ## Quick start
 
 1. Open the [latest Windows release](https://github.com/ssgeejr/ananke/releases/latest) and download `Ananke-Setup-<version>-win-x64.exe` and its `.sha256` checksum. The installer supports Windows 10 (version 2004 or newer) and Windows 11 on x64. It includes the .NET runtime and WinSW, so no separate .NET installation is needed.
@@ -95,11 +97,15 @@ Startup and Refresh read the top-level WinSW XML files in the models folder and 
 - **Settings** reads saved engine configurations from `config.toml`. The engine list starts empty. Use **Add engine**, **Edit** or **Delete** to manage saved paths. The optional picker location and context settings are stored in the same file.
 - Model descriptions are stored in `config.toml`, displayed in the Running, Library, and Manage views, and included in library search. Edit a description independently of the Windows service configuration.
 
+![Ananke Model Library showing searchable model configurations, descriptions and service status](ss01_library.png)
+
 Existing pre-1.2 installations use a different configuration directory. Setup preserves those files and service registrations. To migrate a service, uninstall it using the previous controller, then import or recreate its configuration in the new controller. Review all arguments before installing again.
 
 ## Engine paths
 
 Choose one of the supported engines. Each has its own configurable executable and working directory.
+
+![Ananke Settings showing configuration locations, engine management and new model defaults](ss02_settings.png)
 
 | Engine | Executable |
 | --- | --- |
