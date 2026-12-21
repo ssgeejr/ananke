@@ -1,14 +1,14 @@
 # Ananke
 
-Ananke is a local Windows controller for configuring and managing AI model services. It runs independently of the inference engines and keeps service configurations on your computer.
+Ananke is an open-source Windows x64 application for configuring and managing local AI model services. It supports Gufo, Gufo (Gemma-4), and llama.cpp. The controller runs independently of the inference engines and stores service configurations locally.
 
 ## Quick start
 
 1. Open the [latest Windows release](https://github.com/ssgeejr/ananke/releases/latest) and download `Ananke-Setup-<version>-win-x64.exe` and its `.sha256` checksum. The installer supports Windows 10 (version 2004 or newer) and Windows 11 on x64. It includes the .NET runtime and WinSW, so no separate .NET installation is needed.
 2. Verify the downloaded installer with PowerShell's `Get-FileHash` and compare the result to the published checksum. The installer is unsigned. Run it under your regular Windows account.
-3. Open **Ananke** from the Start menu or desktop. A fresh installation opens an empty library at [the local dashboard](http://127.0.0.1:8090/).
+3. Open **Ananke** from the Start menu or desktop. A fresh installation has an empty model library and no configured engine paths. The dashboard is available at [the local management address](http://127.0.0.1:8090/).
 4. Download a suitable Windows inference engine from [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) or [Gufo releases](https://github.com/gufo-org/gufo/releases). Extract the engine and obtain the GGUF model you want to run.
-5. Select **Add new model**, enter a name, choose the engine and browse to its executable and GGUF. The executable's parent directory is suggested as the working directory. Select **Remember these engine paths for new models** to reuse the paths. Pick an available port.
+5. Select **Add new model**, enter a name and an optional description, choose the engine and browse to its executable and GGUF. The executable's parent directory is suggested as the working directory. Select **Remember these engine paths for new models** to reuse the paths, or configure engines under Settings. Pick an available port.
 6. Review and save the configuration. In **Manage**, select **Install**, approve the Windows service elevation prompt, then select **Start**. When the service reports Ready, copy its API address and served model ID into your client.
 
 To upgrade, close the Ananke controller from Settings and run the newer installer. Existing model services can continue running. Setup backs up the previous controller and preserves model configurations, wrappers and weights. Removing Ananke via Windows Installed apps also preserves these files. Manage service uninstallations from Ananke before removing the controller if you want them removed.
@@ -53,7 +53,7 @@ AMD confirms that Strix Halo supports up to 128 GB of unified memory with up to 
 - [GMKtec EVO-X2 specifications](https://www.gmktec.com/products/amd-ryzen%E2%84%A2-ai-max-395-evo-x2-ai-mini-pc)
 - [GMKtec graphics-memory configuration guide](https://www.gmktec.com/pages/guides-how-to-tutorial)
 
-### Measured inference performance on this server
+### Reference inference benchmark
 
 On 2026-12-19, short tests with the same 25 GiB Gemma 4 26B-A4B Q8_0 GGUF produced the following results.
 
@@ -66,7 +66,7 @@ On 2026-12-19, short tests with the same 25 GiB Gemma 4 26B-A4B Q8_0 GGUF produc
 
 The same-model comparison establishes that this server can generate tens of tokens per second. The measured Gufo slowdown warrants investigation of the Gemma 4 extension, Windows HIP runtime and inference path. These are short diagnostic runs, so the exact underlying software cause remains to be established.
 
-Ananke is a local Windows controller for Gufo and [llama.cpp](https://github.com/ggml-org/llama.cpp) model services. Open the **Ananke** desktop shortcut to access [the local UI](http://127.0.0.1:8090/). The controller listens on IPv4 loopback only.
+The controller listens on IPv4 loopback only. The model service's bind address is configured independently.
 
 ## Starting models
 
@@ -127,7 +127,7 @@ Only use trusted executables and a trusted local Windows account. Inspect the en
 
 **Re-Install** stops a running service, uninstalls it and installs it again. Select **Start service after re-installation** to start it immediately. Each step waits for verification. **Uninstall** removes the Windows registration and keeps the EXE, XML and weights. Service commands run through the named WinSW executable. Switching waits for port release and attempts to restart the previous service if the replacement fails.
 
-Use **Manage → Delete** to remove an uninstalled model configuration from Ananke. Confirm the deletion to move its EXE and XML into the backups folder. Model weights and logs remain on disk.
+Use **Manage → Delete** to remove an uninstalled model configuration from Ananke. Confirm the deletion to move its EXE and XML into the backups folder and remove its description from TOML. Model weights and logs remain on disk.
 
 Ananke reads the largest hardware adapter's dedicated capacity through DXGI and matches it to the Windows GPU counters by adapter ID. Free VRAM is capacity minus current dedicated usage. Shared GPU usage and Windows RAM are separate. Preview and load checks compare the weight files with free VRAM when available. These checks cannot predict runtime allocations or cache size.
 
